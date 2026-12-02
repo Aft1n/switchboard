@@ -27,7 +27,7 @@ local function find(name: string, override: string, home_dirs: { string }, syste
 end
 
 local function omp_bin(): string
-	return find("omp", "OMP_BIN", { "/.local/bin", "/.bun/bin" }, { "/opt/homebrew/bin", "/usr/local/bin" })
+	return find("omp", "OMP_BIN", { "/.local/bin", "/.bun/bin", "/Library/Application Support/Tern/omp/bin" }, { "/opt/homebrew/bin", "/usr/local/bin" })
 end
 
 local function tern_bin(): string

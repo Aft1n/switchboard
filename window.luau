@@ -818,7 +818,10 @@ local function read_usage(cx, force)
 	quota_started_at=now
 	quota_generation+=1
 	local generation=quota_generation
-	local executable = if tern.runtime.os == "macos" then (tern.getenv("HOME") or "") .. "/Library/Application Support/Tern/omp/bin/omp" else "omp"
+	-- Same binary agents launch with: OMP_BIN, then the usual install paths, then PATH.
+	-- Tern's managed omp is one of those; a hardcoded managed path missed installs Tern
+	-- does not manage and made every quota read fail locally.
+	local executable=executables.omp_bin()
 	local function current() return quota_busy and generation==quota_generation end
 	local function fail()
 		if not current() then return end

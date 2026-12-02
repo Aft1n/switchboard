@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- Quota refresh runs the same omp as agent launches (`OMP_BIN`, `~/.local/bin`, `~/.bun/bin`, Homebrew, PATH) instead of only Tern's managed binary. Quotas now work with an omp Tern does not manage, and stop showing "Limits unavailable" when the managed path moved.
+
 ## 0.1.12
 
 - Running agents no longer render as idle when their OMP transcript is empty. An empty transcript is not treated as idle evidence anymore, so a terminal-run OMP session keeps Tern's working state instead of showing "Activity not reported".
