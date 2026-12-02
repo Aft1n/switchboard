@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.14
+
+- Compact sidebar layout: smaller brand and host controls, tighter workspace and tab rows, reduced footer padding, and a 5px default content padding.
+- Fullscreen-aware top padding on macOS: 4px in fullscreen and 24px when windowed, rechecked while running.
+- New settings: place the sidebar on the right, custom content padding from 0 to 12px, show or hide card status, project, model, isolation and todo, tab subtitles, the subagent dropdown, and the plugin shortcuts row.
+- Removed the branch dot from tab rows.
+- Agent cards rank waiting-input first, then working, then finished; live activity updates recency while the focused row stays put.
+- New Vertical spacing setting (Tight, Snug, Comfortable, Roomy) scales workspace rows, tab rows, cards and section gaps together; Comfortable is the default.
+- Agents header is one row: a running and total chip with a live dot and soft glow, no separate summary line. The bell turns amber and glows when something needs you.
+- Section headings are small uppercase labels; the host selector chevron points down; agent cards waiting on you get a faint amber wash and outline; hover close and pin buttons are quieter; keyboard focus rings on every control.
+- Model name and the current-step line on agent cards are dimmer so the title and state lead.
+
 ## 0.1.13
 
 - Quota refresh runs the same omp as agent launches (`OMP_BIN`, `~/.local/bin`, `~/.bun/bin`, Homebrew, PATH) instead of only Tern's managed binary. Quotas now work with an omp Tern does not manage, and stop showing "Limits unavailable" when the managed path moved.

@@ -1,10 +1,14 @@
 local placement=require("./placement")
 local function eq(a,b) assert(a==b,tostring(a).." ~= "..tostring(b)) end
+local function near(a,b) assert(math.abs(a-b)<1e-9,tostring(a).." ~= "..tostring(b)) end
 local root={split="right",ratio=0.2,[1]={pane=7},[2]={split="down",ratio=0.4,[1]={pane=8},[2]={pane=9}}}
 eq(placement.first(root,7),8)
 eq(placement.share(root,7),0.2)
-eq(placement.share(root,9),nil)
+near(placement.share(root,9),0.8)
 eq(placement.share({split="down",ratio=0.4,[1]=root,[2]={pane=10}},7),0.2)
+eq(placement.share({split="right",ratio=0.25,[1]={pane=1},[2]={pane=7}},7),0.75)
+eq(placement.share({split="right",ratio=0.25,[1]={pane=1},[2]={split="down",ratio=0.5,[1]={pane=8},[2]={pane=9}}},9),0.75)
+eq(placement.share({split="down",[1]={pane=1},[2]={split="right",ratio=0.25,[1]={pane=2},[2]={pane=7}}},7),0.75)
 local calls=0
 local cx={session={layout=function() return {root=root} end},layout={resize=function(_,pane,dir,cells)
  eq(pane,7);eq(dir,"right");calls+=1;root.ratio=math.clamp(root.ratio+cells*0.004,0.1,0.9);return true
@@ -22,6 +26,16 @@ end}}
 placement.size(nearCx,1,7,0.2)
 eq(nearCalls,0)
 eq(nearRoot.ratio,0.2005)
+local rightRoot={split="right",ratio=0.75,[1]={pane=1},[2]={pane=7}}
+local rightCalls=0
+local rightSizeCx={session={layout=function() return {root=rightRoot} end},layout={resize=function(_,pane,dir,cells)
+ eq(pane,7);eq(dir,"left");rightCalls+=1;rightRoot.ratio=math.clamp(rightRoot.ratio-cells*0.004,0.1,0.9);return true
+end}}
+placement.size(rightSizeCx,1,7,0.5,"right")
+assert(math.abs((1-rightRoot.ratio)-0.5)<0.001)
+local beforeRight=rightCalls
+placement.size(rightSizeCx,1,7,0.5,"right")
+eq(rightCalls,beforeRight)
 print("placement specs passed")
 
 local snapshot={}
@@ -49,4 +63,23 @@ local retainedCx={session={layout=function() return {root=mixed} end},layout={
 placement.wrap(retainedCx,1,7,{split="right",ratio=0.5,[1]={pane=8},[2]={pane=9}},0.2)
 eq(live[8],true);eq(live[9],true)
 print("retained content regression check passed")
+
+local rightLive={[8]=true,[9]=true}
+local rightShape={split="right",ratio=0.2,[1]={pane=7},[2]={split="right",ratio=0.5,[1]={pane=8},[2]={pane=9}}}
+local rightMoves={}
+local rightResizes={}
+local rightCx={session={layout=function() return {root=rightShape} end},layout={
+ snapshot=function() return {} end,
+ park=function(_,pane) assert(pane~=8,"First content pane must stay live");rightLive[pane]=nil;assert(rightLive[8]);return true end,
+ unpark=function(_,pane) assert(rightLive[8]);rightLive[pane]=true;return true end,
+ move=function(_,target,anchor,dir) assert(rightLive[8],"Sidebar must never be alone");rightMoves[#rightMoves+1]=dir;return true end,
+ resize=function(_,pane,dir) assert(rightLive[8]);rightResizes[#rightResizes+1]=dir;return true end,
+ restore=function() return true end,
+ focus=function() error("Wrap must not focus the sidebar") end,
+}}
+placement.wrap(rightCx,1,7,{split="right",ratio=0.5,[1]={pane=8},[2]={pane=9}},0.4,"right")
+eq(rightLive[8],true);eq(rightLive[9],true)
+eq(rightMoves[1],"right")
+eq(rightResizes[1],"left")
+print("right-side wrap check passed")
 return true

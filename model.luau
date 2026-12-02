@@ -70,9 +70,14 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 			for _, f in (if arrangement then arrangement.floats else {}) or {} do
 				if not owned[f.pane] then floats += 1 end
 			end
+			-- A freshly opened tab is just the folder's shell at its prompt; don't
+			-- repeat the project name as a tab title when there is no work in it.
+			local empty = t.name == nil and count == 1 and not busy and #secondary == 0
+				and pane.at_prompt == true and pane.kind ~= "agent" and title == projects[t.session].name
 			table.insert(projects[t.session].tabs, {
-				id=t.id, pane=pane.pane,
-				name=title, secondary=if #secondary>0 then table.concat(secondary,"  ·  ") else nil, busy=busy,
+				id=t.id, pane=pane.pane, empty=empty,
+				name=if empty then "Empty" else title,
+				secondary=if not empty and #secondary>0 then table.concat(secondary,"  ·  ") else nil, busy=busy,
 				pane_count=count, layout=M.clean_layout(arrangement and arrangement.root,owned), floats=floats,
 			})
 		end
@@ -108,10 +113,14 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 		end
 	end
 	table.sort(result.agents, function(a,b)
-		local aa,ba=a.state=="waiting_input",b.state=="waiting_input"
-		if aa~=ba then return aa end
-		-- recent_order is assigned once, on first sight, so rows never move while
-		-- the user reads or clicks them; only a new agent appends above or below.
+		local function rank(state)
+			if state == "waiting_input" then return 0 end
+			if state == "working" then return 1 end
+			return 2
+		end
+		local aa,ba=rank(a.state),rank(b.state)
+		if aa~=ba then return aa<ba end
+		-- recent_order moves on state changes and on live activity; a focused row stays put.
 		if a.recent_order~=b.recent_order then return a.recent_order>b.recent_order end
 		return a.observed_index < b.observed_index
 	end)

@@ -23,7 +23,29 @@ local PARK_ICONS = {
 	notebook="file", database="database", profile="sparkle", plugin="plug", file="file",
 	terminal="terminal", agent="terminal", carly="sparkle", canvas="sparkle",
 }
+-- Vertical rhythm per spacing level (0 tight .. 3 roomy), in px:
+-- section gap, brand h, heading top/bottom, list gap, workspace row, tab row, agents section top,
+-- card list gap, card inner gap, card extra vertical pad, activity top, footer top, pin board top.
+local SPACING = {
+	[0] = {4, 21, 1, 3, 1, 22, 20, 3, 4, 2, 0, 2, 2, 30},
+	{5, 23, 2, 4, 2, 25, 22, 5, 5, 3, 1, 3, 3, 34},
+	{6, 25, 3, 5, 2, 28, 24, 6, 5, 3, 2, 4, 4, 37},
+	{7, 25, 3, 6, 3, 32, 27, 6, 6, 4, 2, 6, 4, 38},
+}
+local SPACING_VARS = {"gap", "brand-h", "h-pt", "h-pb", "list-gap", "row", "tab", "sec-pt", "agents-gap", "card-gap", false, "act", "foot", "board-top"}
+local function spacing_vars(level)
+	local out = {}
+	for i, name in SPACING_VARS do
+		if name then out[#out + 1] = "--sb-" .. name .. ":" .. tostring(SPACING[level][i]) .. "px;" end
+	end
+	return table.concat(out)
+end
 local LABELS = {working="Running", waiting_input="Needs input", idle="Idle", done="New result"}
+local STATE_ICONS = {waiting_input="bell", idle="minus", done="sparkle", failed="error", closed="box"}
+local function state_icon(state, finished)
+	if state == "idle" and finished then return "check" end
+	return STATE_ICONS[state] or "minus"
+end
 local PROVIDER_NAMES = {["openai-codex"]="Codex", anthropic="Claude", ["google-antigravity"]="Gemini", commandcode="Command"}
 local PROVIDER_LOGOS = {anthropic="provider-anthropic", ["openai-codex"]="provider-openai", ["google-antigravity"]="provider-google"}
 local ACTIVITY_LABELS = {loading="Loading activity…", unavailable="Activity unavailable", unreported="Activity not reported", no_tools="No tool steps yet", working="Working…", terminal="Terminal agent"}
@@ -106,8 +128,22 @@ function M.render(ui, data, focused, cache)
 	local show_steps = settings.steps ~= false
 	local show_hosts = settings.hosts ~= false
 	local show_quotas = settings.quotas ~= false
+	local show_status = settings.card_status ~= false
+	local show_state_text = settings.card_state_text ~= false
+	local show_project = settings.card_project ~= false
+	local show_model = settings.card_model ~= false
+	local show_isolation = settings.card_isolation ~= false
+	local show_todo = settings.card_todo ~= false
+	local show_tab_meta = settings.tab_meta ~= false
+	local show_subagents = settings.subagents ~= false
+	local show_launchers = settings.launchers ~= false
+	local padding = math.max(0, math.min(12, math.floor(tonumber(settings.padding) or 5)))
+	local spacing = math.max(0, math.min(3, math.floor(tonumber(settings.spacing) or 2)))
+	local top_pad = if data.fullscreen == true then 4 else 7
+	local brand_left = if data.fullscreen == true then 9 elseif data.os == "macos" then 63 else 9
+	local root_class = "switchboard" .. (if data.fullscreen == true then " cp-fullscreen" else " cp-windowed")
 	local function el(tag, class, children, text, action)
-		return ui.el(tag, {class=if class == "switchboard" then "switchboard cp-live-" .. (if data.sidebar_pane then string.format("%.0f",data.sidebar_pane) else "preview") else class, text=text, key=if action then string.gsub(action,":","-") else nil,
+		return ui.el(tag, {class=if class == "switchboard" then root_class .. " cp-live-" .. (if data.sidebar_pane then string.format("%.0f",data.sidebar_pane) else "preview") else class, text=text, key=if action then string.gsub(action,":","-") else nil,
 			attrs=if action == "new-workspace" then {["aria-label"]="Create workspace", title="Create workspace"} elseif class == "switchboard" then {["data-switchboard-host"]=tostring(data.sidebar_host or "preview"),["data-switchboard-pane"]=tostring(data.sidebar_pane or "preview")} else nil,
 			actions=if action then {click=action} else nil}, children)
 	end
@@ -236,22 +272,28 @@ function M.render(ui, data, focused, cache)
 			for _, t in p.tabs do
 				local tab_key = string.format("%.0f",t.id)
 				local signature = join(
-					"tab", t.id, t.name, t.secondary, t.pane, t.pane_count,
-					t.floats, layout_key(t.layout), t.pane == focused
+					"tab", t.id, t.name, t.secondary, t.pane, t.pane_count, t.empty,
+					t.floats, layout_key(t.layout), t.pane == focused, show_tab_meta
 				)
 				local tab_row = cached(cache, "tab:" .. tab_key, signature, function()
-					local copy = {text("cp-tab-title",t.name)}
-					if t.secondary then table.insert(copy,text("cp-tab-secondary",t.secondary)) end
-					local children = {text("cp-branch","·"),el("div","cp-tab-copy",copy)}
+					local copy = if t.empty then
+						el("div","cp-tab-empty-state",{el("span","cp-tab-empty-mark"),text("cp-tab-empty-title","Empty")})
+					else
+						el("div","cp-tab-copy",(function()
+							local copy = {text("cp-tab-title",t.name)}
+							if t.secondary and show_tab_meta then table.insert(copy,text("cp-tab-secondary",t.secondary)) end
+							return copy
+						end)())
+					local children = {copy}
 					if t.layout then
 						local shapes = {miniature(t.layout,1)}
 						if (t.floats or 0) > 0 then table.insert(shapes, el("div","cp-mini-float")) end
 						table.insert(children,ui.el("div",{class="cp-mini",attrs={["aria-hidden"]="true"}},shapes))
 					end
 
-					local button = el("button", "cp-tab" .. (if t.pane == focused then " cp-selected" else ""),children,nil,"pane:" .. string.format("%.0f",t.pane))
+					local button = el("button", "cp-tab" .. (if t.empty then " cp-tab-empty" else "") .. (if t.pane == focused then " cp-selected" else ""),children,nil,"pane:" .. string.format("%.0f",t.pane))
 					button.p.key="tab" .. tab_key
-					button.p.title = t.name .. " · " .. tostring(t.pane_count or 1) .. " panes"
+					button.p.title = (if t.empty then "Empty" else t.name) .. " · " .. tostring(t.pane_count or 1) .. " panes"
 					button.p.aria = button.p.title
 					button.p.attrs = {["aria-pressed"]=if t.pane == focused then "true" else "false"}
 					local close = ui.button("", {
@@ -282,7 +324,8 @@ function M.render(ui, data, focused, cache)
 			a.host and join(a.host.id, a.host.kind, a.host.state, a.host.name) or "-",
 			a.isolation and join(a.isolation.kind, a.isolation.dirty, a.isolation.name, a.isolation.detail) or "-",
 			a.activity_status, a.unavailable, a.harness, a.cwd,
-			show_hosts, show_steps, a.pane == focused, a.pinned,
+			show_hosts, show_steps, show_status, show_state_text, show_project, show_model, show_isolation, show_todo, show_subagents,
+			a.pane == focused, a.pinned,
 			todo and todo.done or "-", todo and todo.total or "-",
 			color_class, sub_open, progress_key(p), subagents_key(subagents)
 		)
@@ -294,28 +337,38 @@ function M.render(ui, data, focused, cache)
 			badge.p.attrs={["aria-label"]=(if a.host.kind=="local" then "Local" else "Remote") .. " host · " .. a.host.name}
 			table.insert(metadata,badge)
 		end
-		table.insert(metadata,project_text(a.project,"cp-agent-project"))
-		if a.isolation then
+		if show_project then table.insert(metadata,project_text(a.project,"cp-agent-project")) end
+		if a.isolation and show_isolation then
 			local iso=a.isolation
 			local badge=text("cp-agent-isolation cp-agent-isolation-" .. iso.kind .. (if iso.dirty then " cp-agent-isolation-dirty" else ""), iso.kind)
 			badge.p.title=(if iso.kind == "co" then "Checkout" else "Worktree") .. ": " .. iso.name .. " · " .. iso.detail
 			badge.p.attrs={["aria-label"]=badge.p.title}
 			table.insert(metadata,badge)
 		end
-		if a.model then table.insert(metadata,text("cp-agent-model",a.model)) end
+		if a.model and show_model then table.insert(metadata,text("cp-agent-model",a.model)) end
 		local top = {}
 		if a.harness then table.insert(top, harness_mark(a.harness)) end
 		table.insert(top, text("cp-label", a.name))
-		table.insert(top, el("div", "cp-agent-status", {
-			(if a.state == "working" then keyed(el("span","cp-working-orbit",{el("span","cp-orbit-core")}),"orbit") else text("cp-dot", "●")),
-			text("cp-state", state_label),
-		}))
-		local children = {
-			el("div", "cp-agent-top", top),
-			el("div", "cp-agent-bottom",metadata),
-		}
+		if show_status then
+			local badge = { if a.state == "working" then keyed(el("span","cp-working-orbit",{el("span","cp-orbit-core")}),"orbit") else icon(state_icon(a.state, a.finished or (a.finished_at or 0) > 0),"cp-state-icon") }
+			if show_state_text then table.insert(badge, text("cp-state", state_label)) end
+			table.insert(top, el("div", "cp-agent-status", badge))
+		end
+		local children = {el("div", "cp-agent-top", top)}
+		if #metadata > 0 then table.insert(children, el("div", "cp-agent-bottom",metadata)) end
 		local step_node
-		if show_steps and p and #p.steps > 0 then
+		-- A worker's own step explains a vibe_wait parent better than the wait tool itself.
+		local worker
+		for _, child in subagents do
+			if child.step and child.state == "working" then worker = child break end
+		end
+		if not worker then
+			for _, child in subagents do if child.step then worker = child end end
+		end
+		if show_steps and worker then
+			local title = worker.title or worker.name or worker.id
+			step_node = el("div","cp-step cp-step-working cp-step-worker",{el("span","cp-subagent-bot"),text("cp-step-label",title .. " · " .. worker.step)})
+		elseif show_steps and p and #p.steps > 0 then
 			local step = p.steps[#p.steps]
 			local mark = TOOL_ICONS[step.tool or ""] or (if step.status == "failed" then "error" elseif step.status == "running" then "timer" elseif step.status == "done" then "check" else "minus")
 			step_node = el("div","cp-step cp-step-" .. step.status,{icon(mark,"cp-step-icon"),text("cp-step-label",step.label)})
@@ -324,7 +377,7 @@ function M.render(ui, data, focused, cache)
 			step_node = text("cp-activity-label" .. (if a.activity_status=="working" then " cp-activity-working" else ""),label)
 		end
 		if step_node then table.insert(children, step_node) end
-		if todo then
+		if show_todo and todo then
 			local count = tostring(todo.done) .. " / " .. tostring(todo.total)
 			local count_node = text("cp-progress-count", count)
 			count_node.p.title = tostring(todo.done) .. " of " .. tostring(todo.total) .. " tasks done"
@@ -367,7 +420,7 @@ function M.render(ui, data, focused, cache)
 			close.p.key = "close-agent" .. pane_key
 			return ui.el("div", {class="cp-agent-row"}, {card, pin, close})
 		end
-		if #subagents == 0 then return with_controls(agent) end
+		if not show_subagents or #subagents == 0 then return with_controls(agent) end
 
 		local parent_pane = pane_key
 		local expanded = data.subagents_expanded and data.subagents_expanded[parent_pane] == true
@@ -376,8 +429,11 @@ function M.render(ui, data, focused, cache)
 			if child.state == "working" or child.state == "waiting_input" then running += 1 end
 		end
 		local summary = tostring(#subagents) .. (if running > 0 then " · " .. tostring(running) .. " running" else "")
+		local hub = el("button", "cp-subagent-hub", {el("span", "cp-subagent-bot")}, nil, "hub:" .. parent_pane)
+		hub.p.key = "subagent-hub" .. parent_pane
+		hub.p.title = "Open agents hub for " .. a.name
+		hub.p.aria = "Open agents hub for " .. a.name
 		local toggle = el("button", "cp-subagent-toggle" .. (if expanded then " cp-subagent-open" else ""), {
-			el("span", "cp-subagent-bot"),
 			text("cp-subagent-label", summary),
 			icon("chev-r", "cp-subagent-chevron"),
 		}, nil, "subagents:" .. parent_pane)
@@ -385,7 +441,7 @@ function M.render(ui, data, focused, cache)
 		toggle.p.title = (if expanded then "Hide " else "Show ") .. tostring(#subagents) .. " subagents"
 		toggle.p.aria = (if expanded then "Hide " else "Show ") .. tostring(#subagents) .. " subagents for " .. a.name
 		toggle.p.attrs = {["aria-expanded"]=if expanded then "true" else "false"}
-		local branch_children = {toggle}
+		local branch_children = {el("div","cp-subagent-bar",{hub,toggle})}
 		-- Children always render; CSS shows them while the toggle is open, so the sidebar block can
 		-- flip the disclosure locally without waiting for the window to rebuild the tree.
 		do
@@ -398,6 +454,8 @@ function M.render(ui, data, focused, cache)
 				local display_state = if child_state == "queued" then "closed" else child_state
 				local child_state_label = if display_state == "closed" then "Closed" else LABELS[child_state] or child_state
 				local state_class = if SUBAGENT_STATES[display_state] then display_state else "other"
+				local state_badge = {icon(state_icon(display_state, child.finished or (child.finished_at or 0) > 0),"cp-subagent-state-icon")}
+				if show_state_text then table.insert(state_badge, text("cp-subagent-state-text", child_state_label)) end
 				local latest = child.error or child.latest_step or child.step or child.summary or child.result
 				if type(latest) == "table" then latest = latest.label or latest.text or latest.summary end
 				local detail = {}
@@ -405,7 +463,7 @@ function M.render(ui, data, focused, cache)
 				if latest and latest ~= "" then table.insert(detail, tostring(latest)) end
 				local child_content = {
 					el("div", "cp-subagent-top", {
-						text("cp-subagent-name", child_title), text("cp-subagent-state cp-subagent-state-" .. state_class, child_state_label),
+						text("cp-subagent-name", child_title), el("span","cp-subagent-state cp-subagent-state-" .. state_class, state_badge),
 					}),
 				}
 				if #detail > 0 then table.insert(child_content, text("cp-subagent-detail", table.concat(detail," · "))) end
@@ -437,22 +495,25 @@ function M.render(ui, data, focused, cache)
 	seen_closed[dup_key] = true
 		local color_class = entry.project and project_colors.class((data.project_colors or {})[entry.project]) or "-"
 		-- `at` is part of the pin ref for sessionless history, so a changed ref rebuilds the row.
-		local signature = join("closed", entry.session, entry.name, entry.project, entry.model, entry.pane, entry.cwd, entry.at, color_class)
+		local signature = join("closed", entry.session, entry.name, entry.project, entry.model, entry.pane, entry.cwd, entry.at, color_class, show_project, show_model, show_status, show_state_text)
 		-- Identity, not list position: a closed card keeps its slot when others open or close, so
 		-- the sidebar shell does not change and only the touched card is patched.
 		local closed_key = tostring(entry.session or entry.pane or i)
 		local card = cached(cache, "closed:" .. closed_key, signature, function()
-			local detail = {project_text(entry.project, "cp-agent-project")}
-			if entry.model then table.insert(detail, text("cp-agent-model", entry.model)) end
+			local detail = {}
+			if show_project then table.insert(detail, project_text(entry.project, "cp-agent-project")) end
+			if entry.model and show_model then table.insert(detail, text("cp-agent-model", entry.model)) end
 			-- A closed chat with a known session can be reopened; old history stays inert.
 			local resumable = type(entry.session) == "string" and entry.session ~= ""
-			local node = el(if resumable then "button" else "div", "cp-agent cp-closed" .. (if resumable then " cp-resumable" else ""), {
-				el("div", "cp-agent-top", {
-					text("cp-label", entry.name),
-					el("div", "cp-agent-status", {text("cp-dot", "●"), text("cp-state", "Closed")}),
-				}),
-				el("div", "cp-agent-bottom", detail),
-			}, nil, if resumable then "resume-session:" .. entry.session else nil)
+			local top = {text("cp-label", entry.name)}
+			if show_status then
+				local badge = {icon(state_icon("closed", false),"cp-state-icon")}
+				if show_state_text then table.insert(badge, text("cp-state", "Closed")) end
+				table.insert(top, el("div", "cp-agent-status", badge))
+			end
+			local card_children = {el("div", "cp-agent-top", top)}
+			if #detail > 0 then table.insert(card_children, el("div", "cp-agent-bottom", detail)) end
+			local node = el(if resumable then "button" else "div", "cp-agent cp-closed" .. (if resumable then " cp-resumable" else ""), card_children, nil, if resumable then "resume-session:" .. entry.session else nil)
 			node.p.title = entry.name .. (if entry.cwd and entry.cwd ~= "" then "\n" .. entry.cwd else "") .. (if resumable then "\n· Click to reopen session" else "")
 			if resumable then node.p.aria = entry.name .. " · Click to reopen session" end
 			return node
@@ -501,21 +562,27 @@ function M.render(ui, data, focused, cache)
 			local signature = join(
 				pin.name, pin.project, pin.model, pin.cwd, pin.session, pin.live, state, state_label, ref,
 				color_class or "-", hot, resumable, live and live.activity_status or "-", live and live.unavailable or "-",
-				todo and todo.done or "-", todo and todo.total or "-", progress_key(p)
+				todo and todo.done or "-", todo and todo.total or "-", progress_key(p),
+				show_project, show_status, show_state_text, show_todo
 			)
 			pin_sig[#pin_sig + 1] = signature
 			local card = cached(cache, "pin:" .. pin_id, signature, function()
 				-- Project and state stay; model and folder are in the hover tooltip.
-				local meta = {project_text(pin.project, "cp-pin-card-project")}
-				table.insert(meta, text("cp-pin-card-state", state_label))
+				local meta = {}
+				if show_project then table.insert(meta, project_text(pin.project, "cp-pin-card-project")) end
+				if show_status then
+					local badge = {icon(state_icon(state, live and (live.finished or (live.finished_at or 0) > 0)),"cp-pin-state-icon")}
+					if show_state_text then table.insert(badge, text("cp-pin-card-state-text", state_label)) end
+					table.insert(meta, el("span","cp-pin-card-state cp-pin-card-state-" .. state, badge))
+				end
 				local content = {
 					-- State stays on the metadata line so the agent name owns the full head width.
 					el("div", "cp-pin-card-head", {
 						text("cp-pin-dot", "●"),
 						text("cp-pin-card-name", pin.name or "Agent"),
 					}),
-					el("div", "cp-pin-card-meta", meta),
 				}
+				if #meta > 0 then table.insert(content, el("div", "cp-pin-card-meta", meta)) end
 				if live and p and #p.steps > 0 then
 					local step = p.steps[#p.steps]
 					local mark = TOOL_ICONS[step.tool or ""] or (if step.status == "failed" then "error" elseif step.status == "running" then "timer" elseif step.status == "done" then "check" else "minus")
@@ -523,7 +590,7 @@ function M.render(ui, data, focused, cache)
 				elseif live and (live.activity_status or live.unavailable) then
 					table.insert(content, text("cp-activity-label" .. (if live.activity_status=="working" then " cp-activity-working" else ""), ACTIVITY_LABELS[live.activity_status] or "Activity unavailable"))
 				end
-				if todo then
+				if show_todo and todo then
 					local count = tostring(todo.done) .. " / " .. tostring(todo.total)
 					local count_node = text("cp-progress-count", count)
 					count_node.p.title = tostring(todo.done) .. " of " .. tostring(todo.total) .. " tasks done"
@@ -559,9 +626,12 @@ function M.render(ui, data, focused, cache)
 	end)
 	-- The counts change with almost every agent transition; memoizing them keeps the shell
 	-- fingerprint stable so those transitions travel as a small card patch instead of a full tree.
-	local summary = cached(cache, "summary:", tostring(data.running) .. "/" .. tostring(data.waiting), function()
-		return el("div", "cp-summary", {text("cp-live", tostring(data.running) .. " running"),
-			text("cp-waiting-count", tostring(data.waiting) .. " need input")})
+	local live = cached(cache, "live:", tostring(data.running) .. "/" .. tostring(#data.agents), function()
+		if data.running > 0 then
+			return el("span", "cp-agent-live", {el("span","cp-live-dot"),
+				text("cp-agent-live-n", tostring(data.running)), text("cp-count", "· " .. tostring(#data.agents))})
+		end
+		return text("cp-count", tostring(#data.agents))
 	end)
 	local providers, provider_order = {}, {}
 	for _, q in (if show_quotas then data.quotas or {} else {}) do
@@ -639,7 +709,9 @@ function M.render(ui, data, focused, cache)
 	local root_sig = join(
 		data.sidebar_pane, data.sidebar_host, data.workspace_lift, data.quota_state,
 		data.inbox_count, data.update_ready, data.park_open, data.restore_tree, data.restore_tabs, data.restore_sig,
-		show_closed, show_steps, show_hosts, show_quotas, #shown, #data.agents, #closed,
+		show_closed, show_steps, show_hosts, show_quotas, show_status, show_project, show_model,
+		show_isolation, show_todo, show_tab_meta, show_subagents, show_launchers, padding, spacing, top_pad, show_state_text, brand_left,
+		#shown, #data.agents, #closed,
 		data.pins_open, #pins, pin_root_sig,
 		h and join(h.id, h.kind, h.state, h.name) or "-", sizes[1], sizes[2],
 		table.concat(shortcut_sig, SEP), table.concat(park_sig, SEP), table.concat(slot_order, SEP)
@@ -647,8 +719,29 @@ function M.render(ui, data, focused, cache)
 	local memo = cache and root_memos[cache]
 	if memo and memo.sig == root_sig and #cache.changed() == 0 then return memo.tree, memo.sheet end
 
+	local host_nodes = {}
+	if data.host then
+		local h = data.host
+		local host = ui.el("button",{class="cp-host",title="Switch Tern host · " .. h.name .. ". Running tasks stay on their original host.",
+			attrs={["aria-label"]="Switch host: " .. h.name},actions={click="switch-host"}}, {
+			text("cp-host-dot" .. (if h.state == "connected" then " cp-host-connected" else ""),"●"),
+			text("cp-host-kind",if h.kind == "local" then "LOCAL" else "VPS"),icon("chev-r","cp-host-chevron"),
+		})
+		table.insert(host_nodes,host)
+	end
+	local workspaces_tools = el("div","cp-heading-tools",{
+		text("cp-count", tostring(#shown)),
+		el("button", "cp-workspace-add", {icon("plus","cp-workspace-add-icon")}, nil, "new-workspace"),
+	})
+	local workspaces_end_children = {}
+	if #host_nodes > 0 then table.insert(workspaces_end_children, el("div","cp-hosts",host_nodes)) end
+	local workspaces_end = el("div","cp-heading-end",workspaces_end_children)
+	local projects_heading = el("div", "cp-heading", {
+		el("div","cp-heading-main",{text("cp-workspaces-title", "Workspaces"), workspaces_tools}),
+		workspaces_end,
+	})
 	local projects_section = {
-		el("div", "cp-heading", {text("", "Workspaces"), text("cp-count", tostring(#shown))}),
+		projects_heading,
 		ui.el("div", {class="cp-projects" .. (if data.workspace_lift then " cp-lift" else "")}, projects),
 	}
 	if (data.restore_tree or 0) > 0 then
@@ -701,7 +794,7 @@ function M.render(ui, data, focused, cache)
 		table.insert(projects_section,1,restore_row)
 	end
 	for _, card in park_cards do table.insert(projects_section, card) end
-	local tools = {text("cp-count",tostring(#data.agents))}
+	local tools = {}
 	local pin_title = "Pinned agents · " .. (if #pins > 0 then tostring(#pins) else "none yet")
 	local pin_children = {icon("pin", "cp-pins-icon")}
 	if #pins > 0 then table.insert(pin_children, text("cp-pin-count", tostring(#pins))) end
@@ -726,10 +819,9 @@ function M.render(ui, data, focused, cache)
 	bell.p.attrs = {["aria-label"]=bell.p.title}
 	table.insert(tools, bell)
 	local agents_section = {
-		el("div", "cp-heading", {text("", "Agents"), el("div","cp-agent-header-tools",tools)}),
+		el("div", "cp-heading", {el("div","cp-heading-main",{text("", "Agents"), live}), el("div","cp-agent-header-tools",tools)}),
 		pin_board,
 	}
-	table.insert(agents_section, summary)
 	table.insert(agents_section, el("div", "cp-agents", agents))
 	-- Custom plugin shortcuts scroll in the row; built-in Tern blocks sit behind a separate grid trigger,
 	-- and the add button is its own slot. Each built-in opens a tile in the hover card.
@@ -771,16 +863,7 @@ function M.render(ui, data, focused, cache)
 		ui.el("div", {class="cp-launcher-card", key="launcher-card"},
 			{ui.el("div", {class="cp-launcher-groups", key="launcher-groups"}, group_nodes)}),
 	})
-	local host_nodes = {}
-	if data.host then
-		local h = data.host
-		local host = ui.el("button",{class="cp-host",title="Switch Tern host · " .. h.name .. ". Running tasks stay on their original host.",
-			attrs={["aria-label"]="Switch host: " .. h.name},actions={click="switch-host"}}, {
-			text("cp-host-dot" .. (if h.state == "connected" then " cp-host-connected" else ""),"●"),
-			text("cp-host-kind",if h.kind == "local" then "LOCAL" else "VPS"),icon("chev-r","cp-host-chevron"),
-		})
-		table.insert(host_nodes,host)
-	end
+
 	if show_quotas and data.quota_state then table.insert(quota_nodes,text("cp-quota-state",data.quota_state)) end
 	-- A downloaded Tern build waiting for a restart: an icon, not the native full-width button.
 	local brand_tools = {}
@@ -790,10 +873,16 @@ function M.render(ui, data, focused, cache)
 		update.p.attrs = {["aria-label"]="Tern update ready"}
 		table.insert(brand_tools, update)
 	end
-	table.insert(brand_tools, el("button", "cp-tool", nil, "+", "new-workspace"))
 	local brand_children = {el("span","cp-switchboard-mark"), text("cp-brand-name", "Switchboard"),
-		el("div","cp-hosts",host_nodes)}
+		el("span","cp-brand-spacer")}
 	for _, node in brand_tools do table.insert(brand_children, node) end
+	local footer_children = {}
+	if show_launchers then table.insert(footer_children, launchers) end
+	table.insert(footer_children, el("div","cp-footer-bottom", {
+		ui.button("",{icon="undo",title="Switch to the original Tern sidebar",aria="Switch to the original Tern sidebar",variant="quiet",size="sm",actions={click="restore"}}),
+		el("div", "cp-quotas", quota_nodes),
+		ui.button("",{icon="sliders",title="Switchboard settings",aria="Switchboard settings",variant="quiet",size="sm",actions={click="settings"}}),
+	}))
 	local tree = el("div", "switchboard", {
 		el("div", "cp-brand", brand_children),
 		el("div", "cp-sections", {
@@ -806,17 +895,11 @@ function M.render(ui, data, focused, cache)
 				el("div", "cp-agents-section", agents_section),
 			}),
 		}),
-		el("div", "cp-footer", {
-			launchers,
-			el("div","cp-footer-bottom", {
-				ui.button("",{icon="undo",title="Switch to the original Tern sidebar",aria="Switch to the original Tern sidebar",variant="quiet",size="sm",actions={click="restore"}}),
-				el("div", "cp-quotas", quota_nodes),
-				ui.button("",{icon="sliders",title="Switchboard settings",aria="Switchboard settings",variant="quiet",size="sm",actions={click="settings"}}),
-			}),
-		}),
+		el("div", "cp-footer", footer_children),
 		el("div","cp-quota-popovers",quota_popovers),
 	},nil,"keep-focus")
-	local sheet = table.concat(quota_sheets,"\n") .. "\n" .. table.concat(park_sheets,"\n")
+	local settings_sheet = ".switchboard{--sb-top:" .. tostring(top_pad) .. "px;--sb-brand-left:" .. tostring(brand_left) .. "px;--sb-pad-x:" .. tostring(padding) .. "px;--sb-pad-y:" .. tostring(math.max(0, math.floor(padding / 2))) .. "px;--sb-card-pad:" .. tostring(math.max(2, padding) + SPACING[spacing][11]) .. "px;" .. spacing_vars(spacing) .. "}"
+	local sheet = settings_sheet .. "\n" .. table.concat(quota_sheets,"\n") .. "\n" .. table.concat(park_sheets,"\n")
 	if cache then root_memos[cache] = {sig=root_sig, tree=tree, sheet=sheet} end
 	return tree, sheet
 end

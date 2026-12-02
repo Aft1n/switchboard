@@ -62,7 +62,7 @@ data.workspace_expanded={ ["1"]=false, ["2"]=true }
 local folded = view.render(stub,data,101)
 eq(#class_nodes(folded,"cp-tab"),1)
 local folded_tab = class_nodes(folded,"cp-tab")[1]
-eq(folded_tab.children[2].children[1].props.text,"Web")
+eq(folded_tab.children[1].children[1].props.text,"Web")
 eq(#class_nodes(folded,"cp-agent"),2)
 local folded_actions = {}
 collect(folded,function(node) return node.props and node.props.actions ~= nil end,folded_actions)
@@ -121,9 +121,9 @@ local ordered = model.build({}, {}, {}, {
 	[1]={updated_at=1},[2]={finished_at=20},[3]={finished_at=30},[4]={updated_at=100},
 })
 eq(ordered.agents[1].pane,1)
-eq(ordered.agents[2].pane,2)
-eq(ordered.agents[3].pane,3)
-eq(ordered.agents[4].pane,4)
+eq(ordered.agents[2].pane,4)
+eq(ordered.agents[3].pane,2)
+eq(ordered.agents[4].pane,3)
 actions = {}
 local split
 local function walk(node)
@@ -233,8 +233,8 @@ local recent=model.build({}, {}, {}, {
  [4521191813414916]={recent_order=2,finished_at=200},[22]={recent_order=4},[23]={recent_order=3},[24]={recent_order=1},
 })
 eq(recent.agents[1].pane,24)
-eq(recent.agents[2].pane,22)
-eq(recent.agents[3].pane,23)
+eq(recent.agents[2].pane,23)
+eq(recent.agents[3].pane,22)
 eq(recent.agents[4].pane,4521191813414916)
 print("cross-host recency checks passed")
 
@@ -322,11 +322,13 @@ eq(#class_nodes(collapsed_children,"cp-subagent-toggle"),1)
 local collapsed_toggle=class_nodes(collapsed_children,"cp-subagent-toggle")[1]
 eq(collapsed_toggle.props.title,"Show 5 subagents")
 eq(collapsed_toggle.props.aria,"Show 5 subagents for Parent")
-eq(collapsed_toggle.children[1].props.text,nil)
-eq(has_class(collapsed_toggle.children[1],"cp-subagent-bot"),true)
-eq(collapsed_toggle.children[2].props.text,"5 · 1 running")
-eq(has_class(collapsed_toggle.children[2],"cp-subagent-label"),true)
-eq(has_class(collapsed_toggle.children[3],"cp-subagent-chevron"),true)
+local collapsed_hub=class_nodes(collapsed_children,"cp-subagent-hub")[1]
+eq(collapsed_hub.props.actions.click,"hub:901")
+eq(collapsed_hub.props.title,"Open agents hub for Parent")
+eq(has_class(collapsed_hub.children[1],"cp-subagent-bot"),true)
+eq(collapsed_toggle.children[1].props.text,"5 · 1 running")
+eq(has_class(collapsed_toggle.children[1],"cp-subagent-label"),true)
+eq(has_class(collapsed_toggle.children[2],"cp-subagent-chevron"),true)
 -- Children always render; CSS hides them until the toggle is open.
 eq(has_class(collapsed_toggle,"cp-subagent-open"),false)
 eq(#class_nodes(collapsed_children,"cp-subagent-card"),5)
@@ -336,16 +338,16 @@ eq(#collapsed_rows[1].children,2)
 eq(has_class(collapsed_rows[1].children[1],"cp-agent"),true)
 eq(has_class(collapsed_rows[1].children[2],"cp-subagent-branch"),true)
 eq(#collapsed_rows[1].children[2].children,2)
-eq(has_class(collapsed_rows[1].children[2].children[1],"cp-subagent-toggle"),true)
+eq(has_class(collapsed_rows[1].children[2].children[1],"cp-subagent-bar"),true)
+eq(has_class(collapsed_rows[1].children[2].children[1].children[1],"cp-subagent-hub"),true)
+eq(has_class(collapsed_rows[1].children[2].children[1].children[2],"cp-subagent-toggle"),true)
 child_data.subagents_expanded={["901"]=true}
 local expanded_children=view.render(stub,child_data,901)
 eq(class_nodes(expanded_children,"cp-subagent-label")[1].props.text,"5 · 1 running")
 local expanded_toggle=class_nodes(expanded_children,"cp-subagent-toggle")[1]
-eq(expanded_toggle.children[1].props.text,nil)
-eq(has_class(expanded_toggle.children[1],"cp-subagent-bot"),true)
-eq(expanded_toggle.children[2].props.text,"5 · 1 running")
-eq(has_class(expanded_toggle.children[2],"cp-subagent-label"),true)
-eq(has_class(expanded_toggle.children[3],"cp-subagent-chevron"),true)
+eq(expanded_toggle.children[1].props.text,"5 · 1 running")
+eq(has_class(expanded_toggle.children[1],"cp-subagent-label"),true)
+eq(has_class(expanded_toggle.children[2],"cp-subagent-chevron"),true)
 local children=class_nodes(expanded_children,"cp-subagent-card")
 eq(#children,5)
 eq(children[1].props.actions.click,"subagent:901:child%2Fa")
@@ -356,7 +358,8 @@ eq(#expanded_rows[1].children,2)
 eq(has_class(expanded_rows[1].children[1],"cp-agent"),true)
 eq(has_class(expanded_rows[1].children[2],"cp-subagent-branch"),true)
 eq(#expanded_rows[1].children[2].children,2)
-eq(has_class(expanded_rows[1].children[2].children[1],"cp-subagent-toggle"),true)
+eq(has_class(expanded_rows[1].children[2].children[1],"cp-subagent-bar"),true)
+eq(has_class(expanded_rows[1].children[2].children[1].children[2],"cp-subagent-toggle"),true)
 eq(has_class(expanded_rows[1].children[2].children[2],"cp-subagents"),true)
 eq(#class_nodes(expanded_rows[1].children[2].children[2],"cp-subagent-card"),5)
 -- Working and done children stay full-strength; idle, failed and queued history are dimmed.
@@ -373,7 +376,7 @@ local closed_card=children[5]
 eq(closed_card.tag,"div")
 eq(closed_card.props.actions,nil)
 eq(class_nodes(closed_card,"cp-subagent-name")[1].props.text,"Queued ghost")
-local closed_pill=class_nodes(closed_card,"cp-subagent-state-closed")[1]
+local closed_pill=class_nodes(closed_card,"cp-subagent-state-text")[1]
 eq(closed_pill.props.text,"Closed")
 
 local queued_data=table.clone(finished_data)
@@ -387,18 +390,17 @@ eq(#class_nodes(queued_tree,"cp-subagent-toggle"),1)
 local queued_toggle=class_nodes(queued_tree,"cp-subagent-toggle")[1]
 eq(queued_toggle.props.title,"Hide 2 subagents")
 eq(queued_toggle.props.aria,"Hide 2 subagents for Queued parent")
-eq(queued_toggle.children[1].props.text,nil)
-eq(has_class(queued_toggle.children[1],"cp-subagent-bot"),true)
-eq(queued_toggle.children[2].props.text,"2")
-eq(has_class(queued_toggle.children[2],"cp-subagent-label"),true)
-eq(string.find(queued_toggle.children[2].props.text,"running",1,true),nil)
-eq(has_class(queued_toggle.children[3],"cp-subagent-chevron"),true)
+eq(has_class(class_nodes(queued_tree,"cp-subagent-hub")[1].children[1],"cp-subagent-bot"),true)
+eq(queued_toggle.children[1].props.text,"2")
+eq(has_class(queued_toggle.children[1],"cp-subagent-label"),true)
+eq(string.find(queued_toggle.children[1].props.text,"running",1,true),nil)
+eq(has_class(queued_toggle.children[2],"cp-subagent-chevron"),true)
 local queued_cards=class_nodes(queued_tree,"cp-subagent-card")
 eq(#queued_cards,2)
 for _,card in queued_cards do
  eq(has_class(card,"cp-subagent-muted"),true)
  eq(card.props.actions,nil)
- eq(class_nodes(card,"cp-subagent-state-closed")[1].props.text,"Closed")
+ eq(class_nodes(card,"cp-subagent-state-text")[1].props.text,"Closed")
 end
 -- The todo meter is one row: the bar, then the count at its right end.
 local queued_wrappers=class_nodes(queued_tree,"cp-agent-progress")
@@ -436,7 +438,7 @@ eq(has_class(foot_card.children[2],"cp-agent-bottom"),true)
 eq(#class_nodes(foot_card,"cp-agent-progress"),0)
 local foot_head=class_nodes(foot_tree,"cp-agent-parent-row")[1]
 eq(has_class(foot_head.children[2],"cp-subagent-branch"),true)
-eq(foot_head.children[2].children[1].props.actions.click,"subagents:905")
+eq(foot_head.children[2].children[1].children[2].props.actions.click,"subagents:905")
 local foot_step_data=table.clone(foot_data)
 foot_step_data.agents[1].progress={steps={{label="Task row step",status="running"}}}
 local foot_step_tree=view.render(stub,foot_step_data,905)
@@ -511,7 +513,7 @@ local keyed_nodes={}
 collect(slot_tree,function(node) return node.props~=nil and node.props.key~=nil end,keyed_nodes)
 local key_count={}
 for _,node in keyed_nodes do key_count[node.props.key]=(key_count[node.props.key] or 0)+1 end
-for _,slot in {"ws:1","ws:2","tab:10","tab:20","agent:901","closed:s9","summary:"} do eq(key_count[slot],1) end
+for _,slot in {"ws:1","ws:2","tab:10","tab:20","agent:901","closed:s9","live:"} do eq(key_count[slot],1) end
 for _,slot in slot_cache.changed() do eq(key_count[slot],1) end
 print("cached cards carry their slot key, so sidebar patches match")
 -- Each tern.ui call costs milliseconds in Tern: a repaint with nothing changed must build no nodes,
@@ -719,13 +721,13 @@ eq(#pin_toggles,1)
 eq(pin_toggles[1].props.actions.click,"toggle-pins")
 eq(#class_nodes(pin_toggles[1],"cp-pin-count"),0)
 eq(pin_toggles[1].props.title,"Pinned agents · none yet")
--- Header order: count, pin, broom, bell.
+-- Header order: pin, broom, bell; the count lives beside the title.
 local header_tools=class_nodes(unpinned_tree,"cp-agent-header-tools")[1]
-eq(#header_tools.children,4)
-eq(has_class(header_tools.children[1],"cp-count"),true)
-eq(has_class(header_tools.children[2],"cp-pins-toggle"),true)
-eq(has_class(header_tools.children[3],"cp-broom"),true)
-eq(has_class(header_tools.children[4],"cp-bell"),true)
+eq(#header_tools.children,3)
+eq(#class_nodes(unpinned_tree,"cp-count")>=1,true)
+eq(has_class(header_tools.children[1],"cp-pins-toggle"),true)
+eq(has_class(header_tools.children[2],"cp-broom"),true)
+eq(has_class(header_tools.children[3],"cp-bell"),true)
 -- The board is always in the DOM (hover reveals it) but not persistently open.
 eq(#class_nodes(unpinned_tree,"cp-pin-board"),1)
 eq(has_class(class_nodes(unpinned_tree,"cp-pin-board")[1],"cp-pin-board-open"),false)
@@ -760,13 +762,12 @@ pin_data.pins_open=true
 local pin_tree=view.render(stub,pin_data,901,nil)
 local open_toggle=class_nodes(pin_tree,"cp-pins-toggle")[1]
 assert(has_class(open_toggle,"cp-pins-open"),"the open board marks its toggle")
--- Anchored under the heading, before the summary: it overlays the list, never sits at its end.
+-- Anchored under the heading: it overlays the list, never sits at its end.
 eq(#class_nodes(class_nodes(pin_tree,"cp-agents")[1],"cp-pin-board"),0)
 local agents_section=class_nodes(pin_tree,"cp-agents-section")[1]
 eq(has_class(agents_section.children[1],"cp-heading"),true)
 eq(has_class(agents_section.children[2],"cp-pin-board"),true)
-eq(has_class(agents_section.children[3],"cp-summary"),true)
-eq(has_class(agents_section.children[4],"cp-agents"),true)
+eq(has_class(agents_section.children[3],"cp-agents"),true)
 local board=class_nodes(pin_tree,"cp-pin-board")[1]
 eq(board.props.key,"pin-board")
 assert(has_class(board,"cp-pin-board-open"),"a click opens the board persistently")
@@ -784,12 +785,12 @@ eq(cards[1].props.actions.click,"pane:901")
 eq(cards[1].props.key,"pin-card:s1")
 assert(has_class(cards[1],"cp-pin-card-focused"),"the focused live agent gets a ring")
 eq(class_nodes(cards[1],"cp-pin-card-name")[1].props.text,"Parent")
-eq(class_nodes(cards[1],"cp-pin-card-state")[1].props.text,"Running")
+eq(class_nodes(cards[1],"cp-pin-card-state-text")[1].props.text,"Running")
 eq(#class_nodes(cards[1],"cp-color-2"),1)
 eq(cards[2].props.actions.click,"resume-session:s2")
 eq(cards[2].props.key,"pin-card:s2")
 assert(has_class(cards[2],"cp-pin-card-closed"),"closed pins read as closed")
-eq(class_nodes(cards[2],"cp-pin-card-state")[1].props.text,"Closed")
+eq(class_nodes(cards[2],"cp-pin-card-state-text")[1].props.text,"Closed")
 eq(#class_nodes(cards[2],"cp-pin-card-folder"),0)
 eq(#class_nodes(cards[2],"cp-pin-card-model"),0)
 assert(string.find(cards[2].props.title,"oldwork",1,true),"the folder stays in the tooltip")

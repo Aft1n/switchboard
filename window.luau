@@ -169,6 +169,25 @@ local workspace_expanded = tern.kv.get("workspace_expanded") or {}
 local subagents_expanded = tern.kv.get("subagents_expanded") or {}
 local shortcuts = tern.kv.get("shortcuts") or {}
 local sidebar_settings = tern.kv.get("sidebar_settings") or {}
+local fullscreen_state = {value = nil, busy = false}
+probe_fullscreen = function(cx, force)
+	if tern.runtime.os ~= "macos" or fullscreen_state.busy then return end
+	fullscreen_state.busy = true
+	tern.process.run({"/usr/bin/osascript","-e",[[tell application "System Events" to tell process "Tern" to get value of attribute "AXFullScreen" of (first window whose value of attribute "AXMain" is true)]]},{timeout_ms=2500},function(res,nextCx)
+		fullscreen_state.busy = false
+		if not res or res.status ~= 0 then return end
+		local full = string.lower((res.stdout or ""):match("%a+") or "") == "true"
+		if fullscreen_state.value ~= full then
+			fullscreen_state.value = full
+			refresh(nextCx or cx)
+		end
+	end)
+end
+poll_fullscreen = function(cx)
+	probe_fullscreen(cx)
+	tern.timer(4000, function(later) if later then poll_fullscreen(later) end end)
+end
+tern.timer(0, function(cx) if cx then poll_fullscreen(cx) end end)
 
 -- Harnesses running in terminal panes (see terminal_agents.luau), keyed by pane id.
 local terminal_panes = {}
@@ -219,7 +238,7 @@ local function sample(cx, infos, read)
 		local record = activity[info.pane]
 		local fresh = not record
 		if fresh then
-			record = {state=info.state, read_at=-math.huge, dirty=true, updated_at=now, snapshot={steps={}},subagents=subagents.clean(subagent_rows[string.format("%.0f",info.pane)] or {},wall)}
+			record = {state=info.state, read_at=-math.huge, dirty=true, updated_at=now, activity_bump_at=now, snapshot={steps={}},subagents=subagents.clean(subagent_rows[string.format("%.0f",info.pane)] or {},wall)}
 			activity[info.pane] = record
 			fresh_count+=1
 			content = true
@@ -304,6 +323,7 @@ local function sample(cx, infos, read)
 				if view_ok then native_view=tree end
 			end
 			local snapshot=progress.sample(messages,record.snapshot,record.state,native_view)
+			local snapshot_changed = record.read_at ~= -math.huge and tern.json.encode(snapshot) ~= tern.json.encode(record.snapshot)
 			if #record.subagents > 0 then
 				-- Once the parent is idle, keep the finished batch's todo and steps as
 				-- history: a later prompt clears the live snapshot, not the batch card.
@@ -314,9 +334,20 @@ local function sample(cx, infos, read)
 					if #snapshot.steps==0 and record.history_steps then snapshot.steps=record.history_steps end
 				end
 			end
-			if record.read_at ~= -math.huge and tern.json.encode(snapshot) ~= tern.json.encode(record.snapshot) then
+			if snapshot_changed then
 				record.updated_at=now
 				content = true
+			end
+			-- Live work climbs the list at most every minute: rows should not jump around
+			-- while the user reads. The focused row never moves under the pointer.
+			if snapshot_changed and record.state=="working" and pick~=focused and not record.was_focused
+				and now-(record.activity_bump_at or -math.huge)>=60000 then
+				recency.next+=1
+				local key=string.format("%.0f",pick)
+				recency.panes[key]=recency.next
+				record.recent_order=recency.next
+				record.activity_bump_at=now
+				tern.kv.set("agent_recency",recency)
 			end
 			record.snapshot = snapshot
 			local todo=snapshot.todo
@@ -714,6 +745,7 @@ end
 local function place(cx,target,prewarm)
  local tab=target and cx.session:tab_of(target)
  if not tab then return end
+ local side=if sidebar_settings.right_side==true then "right" else "left"
  -- Capture only changes made to the previously shown native divider. A
  -- background tab's old share must never overwrite the saved global width.
  if active_sidebar and cx.session:pane(active_sidebar) then
@@ -744,7 +776,7 @@ local function place(cx,target,prewarm)
   local use_canvas=(host and host.kind=="remote") or not has_block
   if use_canvas then
    local ok,cane=pcall(function()
-    return cx.canvas:open({title="Switchboard",view=tern.ui.col({}),how="beside",target=placement.first(shape.root),dir="left",ratio=sidebar_share,focus=false})
+    return cx.canvas:open({title="Switchboard",view=tern.ui.col({}),how="beside",target=placement.first(shape.root),dir=side,ratio=sidebar_share,focus=false})
    end)
    if ok and cane then
     force_until=tern.now()+3000
@@ -760,7 +792,7 @@ local function place(cx,target,prewarm)
     hint_missing_host(cx,"switchboard.sidebar","Switchboard is not installed on this host")
     return
    end
-   pane=cx:new_block("switchboard.sidebar",{sidebar_snapshot or ""},nil,{target=placement.first(shape.root),dir="left",ratio=sidebar_share,focus=false})
+   pane=cx:new_block("switchboard.sidebar",{sidebar_snapshot or ""},nil,{target=placement.first(shape.root),dir=side,ratio=sidebar_share,focus=false})
    if not pane then error("Cannot open Switchboard sidebar block") end
    force_until=tern.now()+3000
    owned[pane],pending[tab]=true,pane
@@ -770,22 +802,28 @@ local function place(cx,target,prewarm)
   end
  end
  local info=cx.session:pane(pane)
- if info.floating then cx.layout:dock(pane,target,"left",{focus=false}); shape=cx.session:layout(tab) end
- if shape.root.split=="right" and shape.root[1].pane==pane then
-  if not active_sidebar and tern.kv.get("native_sidebar_share") then
-   sidebar_share=math.clamp(shape.root.ratio,0.15,0.6)
+ if info.floating then cx.layout:dock(pane,target,side,{focus=false}); shape=cx.session:layout(tab) end
+ local root=shape.root
+ local on_side=root.split=="right" and ((side=="left" and root[1] and root[1].pane==pane)
+  or (side=="right" and root[2] and root[2].pane==pane))
+ if on_side then
+  if side=="left" and not active_sidebar and tern.kv.get("native_sidebar_share") then
+   sidebar_share=math.clamp(root.ratio,0.15,0.6)
    applied_share[pane]=sidebar_share
   end
   -- A stable visited tab never retunes itself on a status/title poll. Only
   -- a newly visited tab or a changed user width needs native ratio correction.
   if not applied_share[pane] or math.abs(applied_share[pane]-sidebar_share)>0.002
-   or (pane~=active_sidebar and math.abs(shape.root.ratio-sidebar_share)>0.001) then
-   placement.size(cx,tab,pane,sidebar_share)
+   or (pane~=active_sidebar and math.abs(placement.share(root,pane)-sidebar_share)>0.001) then
+   placement.size(cx,tab,pane,sidebar_share,side)
    applied_share[pane]=sidebar_share
   end
  else
   local clean=model.clean_layout(shape.root,{[pane]=true})
-  if clean then placement.wrap(cx,tab,pane,clean,sidebar_share) end
+  if clean then
+   placement.wrap(cx,tab,pane,clean,sidebar_share,side)
+   placement.size(cx,tab,pane,sidebar_share,side)
+  end
   applied_share[pane]=sidebar_share
   if not prewarm then cx.layout:focus(target) end
  end
@@ -1091,7 +1129,11 @@ local function render(cx, infos, reveal_target, visible_only)
 	for _,agent in data.agents do local tab=cx.session:tab_of(agent.pane);if tab then known_agent_tabs[agent.pane]=tab end end
 	if selected_workspace then for _,project in data.projects do project.current=project.id==selected_workspace end end
 	data.hosts=hosts
-	for _, host in hosts do if host.current then data.host=host; break end end
+	local current_host = cx.hosts:current()
+	for _, host in hosts do
+		if host.current or (host.id and host.id == current_host.id) or host.name == current_host.name then data.host=host; break end
+	end
+
 	data.sidebar_host = cx.hosts:current().id
 	data.section_sizes = section_sizes.read(tern.kv.get("section_sizes"))
 	local active=reveal_target or cx.session:focused()
@@ -1130,6 +1172,8 @@ local function render(cx, infos, reveal_target, visible_only)
 	-- Built-in Tern blocks always sit in the footer row; the picker pins extra plugin shortcuts after them.
 	data.native_blocks = launchers.native
 	data.sidebar_settings = sidebar_settings
+	data.os = tern.runtime.os
+	data.fullscreen = fullscreen_state.value
 	data.workspace_expanded = workspace_expanded
 	data.workspace_lift = workspace_lift
 	-- The sidebar block persists disclosure toggles itself; re-read the shared kv.
@@ -1382,9 +1426,7 @@ apply_navigation = function(force)
 	}
 	.tn-pane:has(.switchboard) .tn-head { display:none !important; }
 	.tn-pane:has(.switchboard) .tn-body { border-radius:var(--cp-corner) !important; }
-	]] .. (if tern.runtime.os=="macos" then [[
-	.tn-pane:has(.switchboard) .switchboard { padding-top:calc(6px + 20px / var(--tn-zoom,1)); }
-	]] else ""))
+	]])
 end
 if enabled then apply_navigation(true) end
 
@@ -1867,10 +1909,22 @@ end
 
 local function settings_menu(cx)
 	local items={
+		{label="Place sidebar on the right", detail="Content and files stay on the left", toggle="right_side", default=false, current=sidebar_setting_on("right_side",false)},
 		{label="Show closed agents", detail="Remembered agents that closed, until the broom clears them", toggle="closed", default=true, current=sidebar_setting_on("closed",true)},
 		{label="Show current step", detail="The latest tool step on each agent card", toggle="steps", default=true, current=sidebar_setting_on("steps",true)},
 		{label="Show host badges", detail="Local or remote host marker on agent cards", toggle="hosts", default=true, current=sidebar_setting_on("hosts",true)},
+		{label="Show agent status", detail="Running, needs input or finished on agent cards", toggle="card_status", default=true, current=sidebar_setting_on("card_status",true)},
+		{label="Show state labels", detail="Off keeps the state icon and gives the session name more width", toggle="card_state_text", default=true, current=sidebar_setting_on("card_state_text",true)},
+		{label="Show project name", detail="The project line on agent cards", toggle="card_project", default=true, current=sidebar_setting_on("card_project",true)},
+		{label="Show model name", detail="The model line on agent cards", toggle="card_model", default=true, current=sidebar_setting_on("card_model",true)},
+		{label="Show isolation badge", detail="Checkout or worktree marker on agent cards", toggle="card_isolation", default=true, current=sidebar_setting_on("card_isolation",true)},
+		{label="Show todo progress", detail="The task bar under agent cards", toggle="card_todo", default=true, current=sidebar_setting_on("card_todo",true)},
+		{label="Show tab subtitle", detail="The branch or path line under tab titles", toggle="tab_meta", default=true, current=sidebar_setting_on("tab_meta",true)},
+		{label="Show subagent dropdown", detail="The disclosure under parent agent cards", toggle="subagents", default=true, current=sidebar_setting_on("subagents",true)},
+		{label="Show plugin shortcuts row", detail="The launcher row above the footer", toggle="launchers", default=true, current=sidebar_setting_on("launchers",true)},
 		{label="Show provider quotas", detail="The provider rings in the footer", toggle="quotas", default=true, current=sidebar_setting_on("quotas",true)},
+		{label="Content padding", detail=tostring(math.max(0,math.min(12,math.floor(tonumber(sidebar_settings.padding) or 5))) ) .. " px around sections and cards", action="padding"},
+		{label="Vertical spacing", detail=({[0]="Tight",[1]="Snug",[2]="Comfortable",[3]="Roomy"})[math.max(0,math.min(3,math.floor(tonumber(sidebar_settings.spacing) or 2)))] .. " · rows, cards and section gaps", action="spacing"},
 		{label="Keyboard shortcuts", detail="Open the shortcut helper", action="shortcuts"},
 		{label="Sidebar width", detail=tostring(math.floor(sidebar_share*100+0.5)) .. "% of window", action="width"},
 	}
@@ -1883,6 +1937,47 @@ local function settings_menu(cx)
 			settings_menu(nextCx)
 		elseif item.action=="shortcuts" then shortcut_guide(nextCx)
 		elseif item.action=="width" then sidebar_width_menu(nextCx)
+		elseif item.action=="spacing" then
+			local current=math.max(0,math.min(3,math.floor(tonumber(sidebar_settings.spacing) or 2)))
+			local choices={}
+			for value,label in {[0]="Tight",[1]="Snug",[2]="Comfortable",[3]="Roomy"} do
+				table.insert(choices,{label=label,detail=if value==0 then "Most rows on screen" elseif value==2 then "Default" elseif value==3 then "Most breathing room" else nil,value=value,current=value==current})
+			end
+			table.sort(choices,function(a,b) return a.value<b.value end)
+			nextCx:pick({items=choices,placeholder="Vertical spacing"}):next(function(choice,_,after)
+				if not after or not choice or choice.value==nil then return end
+				sidebar_settings.spacing=choice.value
+				tern.kv.set("sidebar_settings",sidebar_settings)
+				refresh(after)
+			end)
+		elseif item.action=="padding" then
+			local current=math.max(0,math.min(12,math.floor(tonumber(sidebar_settings.padding) or 5)))
+			local choices={}
+			for _,value in {0,1,2,3,4,5,6,8} do
+				table.insert(choices,{label=if value==0 then "No padding" else tostring(value) .. " px",value=value,current=value==current})
+			end
+			table.insert(choices,{label="Custom…",detail="Type a value from 0 to 12 px",action="custom"})
+			nextCx:pick({items=choices,placeholder="Sidebar and card padding"}):next(function(choice,_,after)
+				if not after or not choice then return end
+				local function set(value)
+					sidebar_settings.padding=value
+					tern.kv.set("sidebar_settings",sidebar_settings)
+					refresh(after)
+				end
+				if choice.action=="custom" then
+					after:prompt({placeholder="Padding in px (0–12)"}):next(function(value,_,done)
+						if not done then return end
+						local n=tonumber(value)
+						if not n or n<0 or n>12 then
+							done:toast("error","Padding must be a number from 0 to 12","Nothing changed.")
+							return
+						end
+						set(math.floor(n))
+					end)
+				elseif choice.value ~= nil then
+					set(choice.value)
+				end
+			end)
 		end
 	end)
 end
@@ -2349,6 +2444,15 @@ local function sidebar_action(ev, cx)
 		refresh(cx)
 		return true
 	end
+	local hub_parent=string.match(ev.act,"^hub:(%d+)$")
+	if hub_parent then
+		local pane=tonumber(hub_parent)
+		if pane then
+			cx.layout:focus(pane)
+			cx:run(pane,"/hub\r")
+		end
+		return true
+	end
 	local parent_id=string.match(ev.act,"^subagents:(%d+)$")
 	if parent_id then
 	 subagents_expanded = tern.kv.get("subagents_expanded") or subagents_expanded
@@ -2715,6 +2819,7 @@ end
 
 tern.on("window_start", function(cx)
 	force_until = tern.now() + 3000
+	probe_fullscreen(cx, true)
 	-- A registered hook keeps the timer handle reachable across Lua collection.
 	if clock or activity_clock then refresh(cx) end
 end)
