@@ -1,4 +1,5 @@
 local M={}
+local owner=require("./sidebar_owner")
 
 function M.first(node,skip)
  if not node then return nil end
@@ -110,5 +111,7 @@ function M.wrap(cx,tab,pane,tree,want,side)
   error(tostring(err) .. (if restored then " (layout restored)" else " (restore failed: " .. tostring(why) .. ")"))
  end
 end
+
+M.owner=owner
 
 return M

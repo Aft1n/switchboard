@@ -44,6 +44,7 @@ local applied_share = {}
 local last = {}
 local function forget_pane(pane)
 	last[pane]=nil; width_seen[pane]=nil; applied_share[pane]=nil
+	placement.owner.forget(pane)
 end
 local sidebar_snapshot
 local sidebar_route
@@ -656,30 +657,26 @@ local function isolation_from_session(cx, file)
 	return entry.iso
 end
 
-local booted=false
 local block_ready
 
 local function discover(cx)
  owned,pending={},{}
- if not booted then
-  -- A block from the previous plugin VM may look alive but exits with "no block
-  -- type"; the canvas may belong to the previous owner. Close both once so the
-  -- current VM opens a fresh sidebar instead of adopting an empty pane.
-  booted=true
-  for _,pane in cx.session:panes() do
-   if pane.block=="switchboard.sidebar" then pcall(cx.layout.close,pane.pane) end
-  end
-  for _,c in cx.canvas:list() do
-   if c.owner==PLUGIN_ID then pcall(cx.layout.close,c.pane) end
+ local canvases=cx.canvas:list()
+ local canvas_keeper={}
+ for _,c in canvases do
+  if c.owner==PLUGIN_ID and cx.session:pane(c.pane) then
+   local tab=cx.session:tab_of(c.pane)
+   if tab then
+    local keep=canvas_keeper[tab]
+    if not keep or c.pane<keep then canvas_keeper[tab]=c.pane end
+   end
   end
  end
- -- A window-authored canvas is our own sidebar (and the only sidebar available
- -- on hosts without the plugin): adopt one per tab and drop extras.
- for _,c in cx.canvas:list() do
+ for _,c in canvases do
   if c.owner==PLUGIN_ID and cx.session:pane(c.pane) then
    local pane=c.pane
    local tab=cx.session:tab_of(pane)
-   if tab and not pending[tab] then
+   if tab and canvas_keeper[tab]==pane then
     known_agent_tabs[pane]=nil
     if not is_canvas[pane] then
       forget_pane(pane)
@@ -688,8 +685,10 @@ local function discover(cx)
     is_canvas[pane]=true
     pending[tab]=pane
    else
+    owned[pane]=nil
     is_canvas[pane]=nil
-    cx.layout:close(pane)
+    forget_pane(pane)
+    pcall(cx.layout.close,pane)
    end
   end
  end
@@ -697,7 +696,13 @@ local function discover(cx)
   if pane.block=="switchboard.sidebar" then
    local host=host_of(cx,"panes",pane.pane)
    local missing_block = pane.error and string.find(pane.error, "no block type", 1, true)
-   if pane.exited or missing_block or (host and host.kind=="remote") or ((not host or host.current) and not block_ready(cx,"switchboard.sidebar")) then
+   local close_block = pane.exited or missing_block
+   if not close_block and host and host.kind=="remote" then
+    close_block = not host.current or not block_ready(cx,"switchboard.sidebar")
+   elseif not close_block and (not host or host.current) then
+    close_block = not block_ready(cx,"switchboard.sidebar")
+   end
+   if close_block then
     -- A block host from before a plugin rename exits with "no block type"; a
     -- remote host without the plugin must use the local canvas instead.
      forget_pane(pane.pane)
@@ -1366,8 +1371,35 @@ local function render(cx, infos, reveal_target, visible_only)
 	for _,key in changes do if string.sub(key,1,6)=="quota:" then patchable=false; break end end
 	local function push(pane)
 		if is_canvas[pane] then
-			local ok=pcall(cx.canvas.set,cx.canvas,pane,{view=tree})
-			if ok then last[pane], last_structure[pane] = signature, get_structure() end
+			local now=tern.now()
+			local host=host_of(cx,"panes",pane) or cx.hosts:current()
+			local token=placement.owner.token(host and host.kind,cx:window_key(),host and host.name,placement.owner.principal(host))
+			local about
+			for _,c in cx.canvas:list() do if c.pane==pane then about=c.about; break end end
+			local other,age,lease=placement.owner.observe(pane,about,now)
+			if not placement.owner.decide(token,other,age) then
+				last[pane]=nil
+				last_structure[pane]=nil
+				return
+			end
+			local sig=placement.owner.fingerprint(signature)
+			if lease and lease.w==token and lease.s==sig and last[pane]==signature and not force then
+				if placement.owner.due(pane,now) then
+					local ok=pcall(cx.canvas.set,cx.canvas,pane,{about=placement.owner.lease(token,now,signature)})
+					if ok then placement.owner.wrote(pane,now) end
+				end
+				return
+			end
+			local ok=pcall(cx.canvas.set,cx.canvas,pane,{view=tree,about=placement.owner.lease(token,now,signature)})
+			if ok then
+				placement.owner.wrote(pane,now)
+				last[pane], last_structure[pane] = signature, get_structure()
+			end
+			return
+		end
+		local block_host=host_of(cx,"panes",pane) or cx.hosts:current()
+		if block_host and block_host.kind=="remote" then
+			last[pane]=nil
 			return
 		end
 		-- A small patch when only cards changed; the full tree when the shell changed, nothing
@@ -1391,14 +1423,13 @@ local function render(cx, infos, reveal_target, visible_only)
 	-- A prewarm render is built for a background tab (reveal_target): it must not overwrite
 	-- the visible sidebar's tree, whose highlight belongs to the real focus.
 	local visible_sidebar = actual_focus and pending[cx.session:tab_of(actual_focus)]
-	local stale={}
 	for pane in owned do
 		if pane == visible_sidebar then
-			if not reveal_target and (force or last[pane] ~= signature) then push(pane) end
+			if is_canvas[pane] then
+				if not reveal_target then push(pane) end
+			elseif not reveal_target and (force or last[pane] ~= signature) then push(pane) end
 		elseif pane == data.sidebar_pane then
-			if force or last[pane] ~= signature then push(pane) end
-		elseif last[pane] ~= signature then
-			table.insert(stale,pane)
+			if is_canvas[pane] or force or last[pane] ~= signature then push(pane) end
 		end
 	end
 	for pane in owned do if last[pane]==signature then synced[pane]=render_seq end end

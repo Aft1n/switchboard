@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15
+
+- Stop shared-session sidebars from flipping between windows: one window owns the canvas sidebar lease (a local window always outranks a remote one), remote-perspective windows leave block sidebars to the host's own window, and plugin reloads adopt existing sidebars instead of closing them.
+
 ## 0.1.14
 
 - Compact sidebar layout: smaller brand and host controls, tighter workspace and tab rows, reduced footer padding, and a 5px default content padding.
