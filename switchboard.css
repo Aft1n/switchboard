@@ -308,7 +308,7 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
    Keep Tern's band in the existing top gap, below the window controls in z-order. */
 html:is(.csd, .csd-tl):is(.lay-tiles, .lay-float:is(.csd, .tabs-h), .lay-studio.tabs-h):has(.switchboard) #tn-band {
   display:block; position:fixed; inset:0 0 auto; height:calc(var(--tn-bar) / 2); z-index:11;
-  app-region:drag;
+  -webkit-app-region:drag; app-region:drag;
 }
 /* The sidebar header is also draggable with CSD, except for its controls. */
 html.csd .switchboard::before { content:""; position:absolute; top:0; left:0; right:0; height:var(--sb-top,6px); -webkit-app-region:drag; }
