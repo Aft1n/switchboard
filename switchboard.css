@@ -304,6 +304,16 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 /* Retained sidebar panes must not reveal native navigation during a VM reload. */
 :root:has(.switchboard) { --vt-room:0px !important; --vt-w:0px !important; }
 :root:has(.switchboard) #sidebar, :root:has(.switchboard) #tabbar { display:none !important; pointer-events:none !important; }
+/* Hiding the tab bar removes the drag area above the panes in these layouts.
+   Keep Tern's band in the existing top gap, below the window controls in z-order. */
+html:is(.csd, .csd-tl):is(.lay-tiles, .lay-float:is(.csd, .tabs-h), .lay-studio.tabs-h):has(.switchboard) #tn-band {
+  display:block; position:fixed; inset:0 0 auto; height:calc(var(--tn-bar) / 2); z-index:11;
+  -webkit-app-region:drag; app-region:drag;
+}
+/* The sidebar header is also draggable with CSD, except for its controls. */
+html.csd .switchboard::before { content:""; position:absolute; top:0; left:0; right:0; height:var(--sb-top,6px); -webkit-app-region:drag; }
+html.csd .switchboard .cp-brand { -webkit-app-region:drag; }
+html.csd .switchboard .cp-brand :is(button,a,input,select,[role="button"]) { -webkit-app-region:no-drag; }
 .tn-pane:has(.switchboard) .sf-unfocused { opacity:1 !important; filter:none !important; }
 
 /* Canvas surfaces add their own gutter; the sidebar supplies its own inset. */
