@@ -64,5 +64,11 @@ eq(owner.principal(host), "SHA256:key")
 eq(owner.principal({address = "home.lan"}), "home.lan")
 eq(owner.principal(nil), "")
 
+local keep = owner.keepers({9, 4, 7, 12}, {[9] = "a", [4] = "a", [7] = "b", [12] = "b"})
+eq(keep.a, 4)
+eq(keep.b, 7)
+eq(owner.keepers({5}, {}).a, nil)
+eq(next(owner.keepers({}, {})), nil)
+
 print("sidebar_owner specs passed")
 return true

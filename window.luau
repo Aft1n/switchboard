@@ -659,23 +659,36 @@ end
 
 local block_ready
 
+local booted=false
+
 local function discover(cx)
  owned,pending={},{}
- local canvases=cx.canvas:list()
- local canvas_keeper={}
- for _,c in canvases do
-  if c.owner==PLUGIN_ID and cx.session:pane(c.pane) then
-   local tab=cx.session:tab_of(c.pane)
-   if tab then
-    local keep=canvas_keeper[tab]
-    if not keep or c.pane<keep then canvas_keeper[tab]=c.pane end
+ if not booted then
+  booted=true
+  -- A block from the previous plugin VM may look alive but exits with "no block
+  -- type": close this host's blocks once so the current VM opens a fresh one.
+  -- Canvases are adopted (the lease arbitrates them) and remote blocks are left
+  -- to the exit/missing-block checks below, so windows never tear each other down.
+  for _,pane in cx.session:panes() do
+   if pane.block=="switchboard.sidebar" then
+    local host=host_of(cx,"panes",pane.pane)
+    if not host or host.kind~="remote" then pcall(cx.layout.close,pane.pane) end
    end
   end
  end
+ local canvases=cx.canvas:list()
+ local mine,tabs={},{}
+ for _,c in canvases do
+  if c.owner==PLUGIN_ID and cx.session:pane(c.pane) then
+   local tab=cx.session:tab_of(c.pane)
+   if tab then tabs[c.pane]=tab; table.insert(mine,c.pane) end
+  end
+ end
+ local canvas_keeper=placement.owner.keepers(mine,tabs)
  for _,c in canvases do
   if c.owner==PLUGIN_ID and cx.session:pane(c.pane) then
    local pane=c.pane
-   local tab=cx.session:tab_of(pane)
+   local tab=tabs[pane]
    if tab and canvas_keeper[tab]==pane then
     known_agent_tabs[pane]=nil
     if not is_canvas[pane] then
@@ -1369,13 +1382,17 @@ local function render(cx, infos, reveal_target, visible_only)
 	-- Quota clusters are not tree nodes, so a patch cannot carry them; too many slots is cheaper as a full tree.
 	local patchable=#changes>0 and #changes<=24
 	for _,key in changes do if string.sub(key,1,6)=="quota:" then patchable=false; break end end
+	local abouts
 	local function push(pane)
 		if is_canvas[pane] then
 			local now=tern.now()
 			local host=host_of(cx,"panes",pane) or cx.hosts:current()
 			local token=placement.owner.token(host and host.kind,cx:window_key(),host and host.name,placement.owner.principal(host))
-			local about
-			for _,c in cx.canvas:list() do if c.pane==pane then about=c.about; break end end
+			if not abouts then
+				abouts={}
+				for _,c in cx.canvas:list() do abouts[c.pane]=c.about end
+			end
+			local about=abouts[pane]
 			local other,age,lease=placement.owner.observe(pane,about,now)
 			if not placement.owner.decide(token,other,age) then
 				last[pane]=nil

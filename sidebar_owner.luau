@@ -90,4 +90,14 @@ function M.forget(pane)
 	written[pane] = nil
 end
 
+-- The pane to keep per tab among `panes`: the lowest id, so every window agrees.
+function M.keepers(panes, tab_of)
+	local keep = {}
+	for _, pane in panes do
+		local tab = tab_of[pane]
+		if tab and (not keep[tab] or pane < keep[tab]) then keep[tab] = pane end
+	end
+	return keep
+end
+
 return M
