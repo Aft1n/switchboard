@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.16
+
+- Fix: shared-session sidebars no longer flip between windows. One window owns each canvas sidebar through a short lease (a local window always outranks a remote one, same-rank windows settle deterministically, and a lost owner is replaced after 15 s). The owner skips unchanged pushes and only heartbeats the lease.
+- Fix: windows keep one canvas per tab (the lowest pane id) and close only duplicates. Remote-perspective windows no longer close or overwrite block sidebars that their host runs.
+- Plugin reload still closes this host's stale block sidebars once, but adopts existing canvases instead of recreating them.
+- Fix: window dragging on Windows with Tern's own window controls (drag band above the panes and the sidebar header).
+
 ## 0.1.14
 
 - Compact sidebar layout: smaller brand and host controls, tighter workspace and tab rows, reduced footer padding, and a 5px default content padding.
