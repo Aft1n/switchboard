@@ -2,6 +2,9 @@
 
 ## 0.2.0
 
+- ⌘B (or ⌥⇧B) hides and shows the sidebar. While Switchboard is on it switches the window to side tabs, because Tern disables View › Hide Sidebar (and lets it swallow ⌘B) with horizontal tabs; Switchboard already hides both tab strips. Restoring Tern's sidebar switches back.
+- Tabs opened outside Switchboard (`tern DIR`, a shell) that land in Default move into the workspace of their project folder. Folders outside any project, or in a broad workspace such as Developer or home, stay in Default.
+- Sidebar width presets now start at 12% (12, 14, 16 … 40%).
 - Sidebar panes are titled with their workspace name (mobile Panes and default tab labels) instead of the block title "Switchboard".
 - Search: two icons. The magnifier in Workspaces picks a workspace. The one in Agents opens a live-filtered picker of every agent tab and OMP session (open, idle, then all on disk, newest first) searchable by title, project folder and id as you type. "Search inside session transcripts…" adds full-text search (ripgrep, grep fallback) over every session, ranked by hits, with titles and folders counted too.
 - New setting: Show Switchboard header. Off hides the logo row (a ready Tern update keeps a bare row for its icon), freeing a row for agents.
