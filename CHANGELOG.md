@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+- Fix: agent cards, hovers and the pinned-agents board were see-through on Tern 0.9.58, which no longer defines `--ink` or the popover surface tokens. Switchboard now defines them, so cards keep their tint and popovers are solid.
+- Fix: the pinned selected workspace tab has a solid accent-tinted background with an outline and shadow, so it reads as floating above the rows it overlaps.
+- Fix: tab rows keep 6px on the right, and two-line tabs (title plus address) grow to fit instead of cutting into the card edges.
+- Layout miniatures appear only for tabs with a split or floating panes. Floating panes show one chip with a count instead of a clipped rectangle.
+- Fix: pane corners in the islands and tiles layouts use Tern's `--tn-card-r` (the old tokens did not exist).
+- Fix: the plugin no longer trips Tern's 50 ms timer budget (which paused it for 5 s). Prewarm, agent info, transcript sampling and the subagent read each run in their own tick.
+
 ## 0.2.0
 
 - ⌘B (or ⌥⇧B) hides and shows the sidebar. While Switchboard is on it switches the window to side tabs, because Tern disables View › Hide Sidebar (and lets it swallow ⌘B) with horizontal tabs; Switchboard already hides both tab strips. Restoring Tern's sidebar switches back.

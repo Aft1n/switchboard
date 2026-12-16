@@ -343,9 +343,11 @@ function M.render(ui, data, focused, cache)
 							return copy
 						end)())
 					local children = {copy}
-					if t.layout then
+					-- A lone pane says nothing the title doesn't, so only splits and floating panes get a miniature.
+					local floats = t.floats or 0
+					if t.layout and not t.empty and (not t.layout.pane or floats > 0) then
 						local shapes = {miniature(t.layout,1)}
-						if (t.floats or 0) > 0 then table.insert(shapes, el("div","cp-mini-float")) end
+						if floats > 0 then table.insert(shapes, el("div","cp-mini-float",if floats > 1 then {text("cp-mini-float-n",tostring(floats))} else nil)) end
 						table.insert(children,ui.el("div",{class="cp-mini",attrs={["aria-hidden"]="true"}},shapes))
 					end
 

@@ -1,7 +1,7 @@
 /* Clip all four corners after hiding Tern's separate pane header. */
 :root .tn-pane:has(.switchboard) { --cp-corner:var(--r-panel,0px); border-radius:var(--cp-corner) !important; overflow:hidden !important; }
-html.dense-islands .tn-pane:has(.switchboard) { --cp-corner:var(--tn-island-r); }
-html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
+html.dense-islands .tn-pane:has(.switchboard) { --cp-corner:var(--tn-card-r,var(--r-panel,0px)); }
+html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-card-r,var(--r-panel,0px)); }
 :root .tn-pane:has(.switchboard) .tn-body { border-radius:var(--cp-corner) !important; overflow:hidden !important; }
 /* Let the native window's material show through; do not create a second glass layer. */
 .tn-pane:has(.switchboard) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
@@ -18,6 +18,11 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
   position:relative; display: flex; flex-direction: column; flex: 1; min-height: 0;
   padding: var(--sb-top,6px) var(--sb-pad-x,2px) 5px; gap: var(--sb-gap,4px);
   font-family: var(--sans); font-size: 13px; color: var(--t1);
+  /* Tern 0.9.58 no longer defines --ink; every card/hover tint below mixes it, and an undefined var made them transparent. */
+  --ink: var(--t1);
+  /* Popovers (pins board, parked panes, restore preview, hover buttons) fall back through --pop-glass/--panel/--card
+     and finally `Canvas`, which Tern's CSS engine does not resolve: they rendered transparent. One solid card surface. */
+  --panel: var(--bg-4); --card: var(--bg-4); --pop-glass: var(--bg-4);
   background: transparent;
 }
 .switchboard button { cursor: pointer; font-family: inherit; font-size: inherit; color: inherit; border: 0; box-shadow: none; }
@@ -54,7 +59,8 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 .cp-current { background: color-mix(in srgb, var(--ink) 6%, transparent); font-weight: 600; }
 .cp-current .cp-project-icon { color: var(--accent); }
 .cp-tab-row { display:flex; align-items:center; gap:0; flex:0 0 auto; min-width:0; margin-left:9px; }
-.switchboard .cp-tab { box-sizing:border-box; flex:1 1 auto; min-width:0; margin-left:0; height:var(--sb-tab,20px); min-height:0; max-height:var(--sb-tab,20px); padding:1px 0 1px 5px; color:var(--t2); font-size:11.5px; }
+.switchboard .cp-tab { box-sizing:border-box; flex:1 1 auto; min-width:0; margin-left:0; height:var(--sb-tab,20px); min-height:0; max-height:var(--sb-tab,20px); padding:1px 6px 1px 5px; color:var(--t2); font-size:11.5px; }
+.switchboard .cp-tab:has(.cp-tab-secondary) { height:auto; max-height:none; min-height:var(--sb-tab,20px); padding-top:3px; padding-bottom:3px; }
 .switchboard [data-role='switchboard.tab-close'] { flex:0 0 22px; width:22px; min-width:22px; height:22px; padding:3px; opacity:0; pointer-events:none; transition:opacity 120ms ease; }
 .cp-tab-row:hover [data-role='switchboard.tab-close'], .cp-tab-row:focus-within [data-role='switchboard.tab-close'] { opacity:1; pointer-events:auto; }
 .switchboard .cp-agent-row { position:relative; flex:0 0 auto; min-width:0; }
@@ -112,7 +118,7 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 .switchboard .cp-update .cp-update-icon { color:var(--accent); }
 .cp-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-selected { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--t1); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent); }
-.cp-mini { display: flex; position: relative; flex: 0 0 25px; width: 25px; height: 16px; margin-left: auto; }
+.cp-mini { display: flex; position: relative; flex: 0 0 25px; width: 25px; height: 14px; margin-left: auto; align-self: center; }
 .switchboard .cp-tab-row { position: relative; }
 .switchboard .cp-tab-row > .sf-button { position: absolute; right: 1px; top: 50%; width: 20px; height: 20px; min-height: 0; padding: 0; transform: translateY(-50%); opacity: 0; pointer-events: none; z-index: 2; border-radius: 4px; background: color-mix(in srgb, var(--panel, var(--card, Canvas)) 78%, transparent); transition: opacity 120ms ease, color 120ms ease; }
 .switchboard .cp-tab-row:hover > .sf-button,
@@ -123,7 +129,8 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 .cp-mini-col { flex-direction: column; }
 .cp-mini-leaf { flex-basis: 0; min-width: 0; min-height: 0; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); border-radius: 1.5px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .cp-mini-focused { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.cp-mini-float { position: absolute; right: -2px; top: -2px; width: 12px; height: 9px; border: 1px solid var(--t3); border-radius: 2px; background: var(--page); }
+.cp-mini-float { position: absolute; right: 0; bottom: -1px; display: flex; align-items: center; justify-content: center; min-width: 11px; height: 9px; padding: 0 2px; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--t3)); border-radius: 2.5px; background: color-mix(in srgb, var(--accent) 18%, var(--bg-4)); box-shadow: 0 0 0 1px var(--bg-3); }
+.cp-mini-float-n { font-size: 7px; line-height: 1; font-weight: 700; color: var(--t1); font-variant-numeric: tabular-nums; }
 .cp-agents-section { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; padding-top: var(--sb-sec-pt,3px); }
 .cp-agent-live { display:inline-flex; align-items:center; gap:4px; padding:1px 6px 1px 5px; border-radius:9px; color:var(--ok); font-size:10.5px; font-weight:600; font-variant-numeric:tabular-nums; background:color-mix(in srgb,var(--ok) 10%,transparent); animation:cp-glow 2.4s ease-in-out infinite; }
 .cp-agent-live .cp-count { color:var(--t3); font-weight:400; }
@@ -473,7 +480,7 @@ html.csd .switchboard .cp-brand :is(button,a,input,select,[role="button"]) { -we
 .switchboard .cp-harness .sf-icon { display:block; width:13px; height:13px; }
 .switchboard .cp-harness-mono { font-size:13px; line-height:1; font-weight:600; }
 /* Workspaces: the focused tab's row stays inside the scroller (pinned to whichever edge it is past). */
-.switchboard .cp-projects > .cp-tab-row:has(.cp-selected) { position:sticky; top:0; bottom:0; z-index:3; border-radius:6px; background:color-mix(in srgb,var(--accent) 10%,var(--panel,var(--card,Canvas))); }
+.switchboard .cp-projects > .cp-tab-row:has(.cp-selected) { position:sticky; top:0; bottom:0; z-index:3; border-radius:6px; background:color-mix(in srgb,var(--accent) 16%,var(--bg-4)); box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent), 0 2px 8px rgba(0,0,0,.28); }
 
 
 /* Tern shows a secure-input lock in the focused block's corner; the sidebar keeps the + there. */

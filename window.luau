@@ -1800,24 +1800,40 @@ local function background_refresh(cx)
 		local passed = structure_pass(cx, false)
 		lap("structure_pass", from)
 		if not passed then return end
-		tern.timer(0, function(sampleCx)
-			if not sampleCx then return end
-			guarded(sampleCx, function()
-				terminal_scan.step = "background sample"
+		-- One heavy step per tick (prewarm, all_infos and sample each take 40+ ms on a big board): stacked in one
+		-- callback they were the plugin's most frequent timer-budget trips.
+		tern.timer(0, function(warmCx)
+			if not warmCx then return end
+			guarded(warmCx, function()
+				terminal_scan.step = "prewarm_next"
 				local t = tern.now()
-				prewarm_next(sampleCx)
-				t = lap("prewarm_next", t)
-				local infos = all_infos(sampleCx)
-				t = lap("background all_infos", t)
-				local fresh = sample(sampleCx, infos, false)
-				lap("background sample", t)
-				last_infos = infos
-				-- The render tick below follows the read tick, so a new card paints with content.
-				if fresh > 0 then
-					tern.timer(0, function(nextCx) if nextCx then sample(nextCx, infos, true) end end)
-				end
-				tern.timer(0, function(renderCx)
-					if renderCx then render_background(renderCx, infos) end
+				prewarm_next(warmCx)
+				lap("prewarm_next", t)
+			end)
+			tern.timer(0, function(infoCx)
+				if not infoCx then return end
+				guarded(infoCx, function()
+					terminal_scan.step = "background all_infos"
+					local t = tern.now()
+					local infos = all_infos(infoCx)
+					lap("background all_infos", t)
+					tern.timer(0, function(sampleCx)
+						if not sampleCx then return end
+						guarded(sampleCx, function()
+							terminal_scan.step = "background sample"
+							local t2 = tern.now()
+							local fresh = sample(sampleCx, infos, false)
+							lap("background sample", t2)
+							last_infos = infos
+							-- The render tick below follows the read tick, so a new card paints with content.
+							if fresh > 0 then
+								tern.timer(0, function(nextCx) if nextCx then sample(nextCx, infos, true) end end)
+							end
+							tern.timer(0, function(renderCx)
+								if renderCx then render_background(renderCx, infos) end
+							end)
+						end)
+					end)
 				end)
 			end)
 		end)
@@ -3575,9 +3591,15 @@ local function poll(cx)
 		t = lap("auto_close", t)
 		scan_terminals()
 		t = lap("scan_terminals", t)
-		terminal_scan.step = "read_native_subagents"
-		read_native_subagents(cx)
-		lap("read_native_subagents", t)
+		-- Its own tick: a 5000-node surface read takes 40-48 ms, so stacked on the poll's other steps it tripped the
+		-- 50 ms timer budget and paused the plugin for 5 s.
+		tern.timer(0, function(readCx)
+			if not readCx or not enabled then return end
+			terminal_scan.step = "read_native_subagents"
+			local from = tern.now()
+			read_native_subagents(readCx)
+			lap("read_native_subagents", from)
+		end)
 	end
 end
 local function activity_gap()
