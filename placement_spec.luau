@@ -82,4 +82,36 @@ eq(rightLive[8],true);eq(rightLive[9],true)
 eq(rightMoves[1],"right")
 eq(rightResizes[1],"left")
 print("right-side wrap check passed")
+
+-- drag_step: Tern snaps TOL=0.007 against cells of ~0.0055 of the window.
+local TOL=0.007
+-- One cell of jitter (either direction) is still the same width, so a revisit does not resize.
+eq((placement.drag_step(nil,7,1,0.3055,0.3,TOL)),"same")
+eq((placement.drag_step(nil,7,1,0.2945,0.3,TOL)),"same")
+eq((select(2,placement.drag_step(nil,7,1,0.3055,0.3,TOL))),nil)
+-- Just outside the tolerance is a different width, not the same one.
+eq((placement.drag_step(nil,7,1,0.3071,0.3,TOL)),"wait")
+-- A real drag needs a second agreeing sample; the first only records it.
+local action,cand=placement.drag_step(nil,7,1,0.32,0.3,TOL)
+eq(action,"wait")
+eq(cand.pane,7);eq(cand.tab,1);near(cand.width,0.32)
+action,cand=placement.drag_step(cand,7,1,0.3215,0.3,TOL)
+eq(action,"commit");eq(cand,nil)
+-- A drag still moving (second sample differs by more than TOL/2) keeps waiting with the newer width.
+local moving={pane=7,tab=1,width=0.32}
+action,cand=placement.drag_step(moving,7,1,0.325,0.3,TOL)
+eq(action,"wait");eq(cand.pane,7);near(cand.width,0.325)
+action,cand=placement.drag_step(cand,7,1,0.3255,0.3,TOL)
+eq(action,"commit");eq(cand,nil)
+-- A candidate recorded for another pane never commits for this one.
+local foreign={pane=8,tab=1,width=0.32}
+action,cand=placement.drag_step(foreign,9,1,0.3205,0.3,TOL)
+eq(action,"wait");eq(cand.pane,9);near(cand.width,0.3205)
+action,cand2=placement.drag_step(cand,9,1,0.3195,0.3,TOL)
+eq(action,"commit");eq(cand2,nil)
+-- After "same" the candidate is dropped, so a stale drag cannot commit later.
+local stale={pane=7,tab=1,width=0.32}
+action,cand=placement.drag_step(stale,7,1,0.301,0.3,TOL)
+eq(action,"same");eq(cand,nil)
+print("drag sampling checks passed")
 return true

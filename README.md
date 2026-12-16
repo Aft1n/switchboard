@@ -118,9 +118,17 @@ quotas`) or by clicking the quota segment in the status bar.
 Commands, keys, layout and styling run on the machine showing the window, and they
 apply to remote panes too.
 
-- Workspaces follow the host chip: with a host selected, Workspaces shows that host's projects (plus any without a host). Agents stay unified across all hosts.
-- Every workspace, tab and agent action switches to the owning host first, so a new session never starts on the wrong machine. If that host is not connected, Switchboard shows a toast and does nothing.
+- **Workspaces from all hosts** (Settings, on by default): your current host's workspaces first, then each other host's under its name, with the round-trip time or the reason it is unreachable. Turn it off and Workspaces follow the host chip again. Agents are always unified across hosts.
+- **The host chip names the host** (`LOCAL`, or the VPS's name). Under the heading, one row per other host with agents shows what is happening there ("1 needs input · 2 running"). Click a row to switch to that host.
+- **Unreachable hosts**: agents on a host that is connecting, stalled, reconnecting, waiting for key verification or failed show as "Unreachable" with the reason instead of a stale "Running", without spinner, steps or progress. Clicking something on that host explains why instead of failing silently.
+- Every workspace, tab and agent action switches to the owning host first, so a new session never starts on the wrong machine. If that host is not connected, Switchboard toasts the reason and does nothing.
 - A remote host without the plugin still gets a sidebar: the window draws it as a canvas. Use `Switchboard: local host` in the palette to switch back to your own machine.
+- Harnesses (Claude Code, Codex, Gemini CLI, Aider) in a VPS terminal are recognised by title, the running command, or the banner on screen.
+- Quota rings come from this computer's `omp usage`; a VPS agent signed in to another account is not counted. Checkout and worktree badges, OMP session identity (pins, Closed, resume) and auto-close are local-only: they read this computer's files and process list, which Tern gives a window no way to run on a remote host.
+
+## Phones and tablets
+
+Tern on a phone shows your computer's sessions; the Switchboard sidebar appears there as the pane Tern's phone list names after the workspace. The window on your computer keeps it up to date, so keep that window open. Rows and buttons are finger-sized on the phone. Tapping a workspace or agent on another host switches the computer's window to that host as well.
 
 ## Keyboard shortcuts
 

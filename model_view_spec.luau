@@ -220,10 +220,61 @@ eq(#class_nodes(mixedTree,"cp-agent-host-remote"),1)
 eq(#class_nodes(mixedTree,"cp-agent-host-local"),1)
 local scoped=table.clone(mixed)
 scoped.host=hosts[1]
+scoped.sidebar_settings={all_hosts=false}
 local scoped_tree=view.render(stub,scoped,4)
 eq(#class_nodes(scoped_tree,"cp-project"),1)
 eq(#class_nodes(scoped_tree,"cp-agent"),2)
 eq(#class_nodes(scoped_tree,"cp-agent-host-remote"),1)
+-- All hosts' workspaces show by default, current host's group first under a divider.
+local all_hosts=table.clone(mixed)
+all_hosts.host=hosts[1]
+all_hosts.hosts=hosts
+local all_tree=view.render(stub,all_hosts,4)
+eq(#class_nodes(all_tree,"cp-project"),2)
+local dividers=class_nodes(all_tree,"cp-host-divider")
+eq(#dividers,2)
+eq(class_nodes(dividers[1],"cp-host-divider-name")[1].props.text,"This Mac")
+eq(class_nodes(dividers[2],"cp-host-divider-name")[1].props.text,"build-worker")
+eq(class_nodes(all_tree,"cp-project")[1].props.actions.click,"fold-workspace:1")
+-- The other host's waiting agent is visible without switching to it.
+local other_rows=class_nodes(all_tree,"cp-host-other")
+eq(#other_rows,1)
+eq(other_rows[1].props.actions.click,"host-pick:1")
+eq(class_nodes(all_tree,"cp-host-other-note")[1].props.text,"1 needs input")
+eq(#class_nodes(all_tree,"cp-hosts-others"),1)
+-- A failed host makes its cards unreachable; the note becomes the failure reason.
+local failed_hosts=table.clone(hosts)
+failed_hosts[2]=table.clone(hosts[2])
+failed_hosts[2].state="failed"
+failed_hosts[2].detail={error="Connection timeout"}
+local failed=model.build({{id=1,name="API"},{id=22,name="API"}},
+ {{id=10,session=1,pane=4},{id=30,session=22,pane=remotePane}},
+ {{pane=4,tab=10,title="Local task",cwd="/api",kind="agent"},{pane=remotePane,tab=30,title="Remote task",cwd="/srv/api",kind="agent"}},
+ {{pane=4,state="working",cwd="/api"},{pane=remotePane,state="working",cwd="/srv/api"}}, {},{},nil,nil,failed_hosts)
+failed.host=failed_hosts[1]
+failed.hosts=failed_hosts
+local failed_tree=view.render(stub,failed,4)
+local remote_cards={}
+collect(failed_tree,function(node) return node.props and node.props.actions and node.props.actions.click=="pane:4521191813414916" end,remote_cards)
+eq(#remote_cards,1)
+eq(has_class(remote_cards[1],"cp-unreachable"),true)
+eq(has_class(remote_cards[1],"cp-working"),false)
+eq(class_nodes(remote_cards[1],"cp-state")[1].props.text,"Unreachable")
+eq(#class_nodes(remote_cards[1],"cp-working-orbit"),0)
+eq(class_nodes(remote_cards[1],"cp-activity-unreachable")[1].props.text,"Connection failed · Connection timeout")
+eq(class_nodes(failed_tree,"cp-host-other-note")[1].props.text,"Connection failed · Connection timeout")
+-- A remote current host names itself in the chip instead of "LOCAL".
+local remote_current=table.clone(mixed)
+remote_current.host=hosts[2]
+remote_current.hosts=hosts
+local remote_tree=view.render(stub,remote_current,remotePane)
+eq(#class_nodes(remote_tree,"cp-host"),1)
+eq(class_nodes(remote_tree,"cp-host-kind")[1].props.text,"build-worker")
+-- Current-first beats name order: "build-worker" would sort after "This Mac".
+local remote_dividers=class_nodes(remote_tree,"cp-host-divider")
+eq(#remote_dividers,2)
+eq(class_nodes(remote_dividers[1],"cp-host-divider-name")[1].props.text,"build-worker")
+eq(class_nodes(remote_tree,"cp-project")[1].props.actions.click,"fold-workspace:22")
 for _,card in cards do assert(type(card.props.title)=="string") end
 print("mixed host navigation checks passed")
 
@@ -280,6 +331,38 @@ original.pane=oldPane
 local focusTab=class_nodes(changedFocus,"cp-tab")[1]
 eq(focusTab.props.key,"tab" .. tostring(original.id))
 eq(class_nodes(changedFocus,"cp-tab-row")[1].props.key,"tab:" .. tostring(original.id))
+do
+-- One empty tab per expanded workspace: the focused empty tab, else the first. Non-empty tabs always render.
+local empty_tabs={
+	{id=71,pane=11,name="Empty",empty=true,pane_count=1},
+	{id=72,pane=12,name="Empty",empty=true,pane_count=1},
+	{id=73,pane=13,name="Empty",empty=true,pane_count=1},
+	{id=74,pane=14,name="Real work",pane_count=2},
+}
+local function empty_tab_tree(tabs, focused)
+	return view.render(stub,{
+		projects={{id=70,name="mixed",current=true,tabs=tabs}},
+		agents={},running=0,waiting=0,quotas={},shortcuts={},
+	}, focused)
+end
+local kept_first=empty_tab_tree(empty_tabs,99)
+local first_empty=class_nodes(kept_first,"cp-tab-empty")
+eq(#first_empty,1)
+eq(first_empty[1].props.actions.click,"pane:11")
+eq(#class_nodes(kept_first,"cp-tab"),2)
+local first_panes={}
+for _,tab in class_nodes(kept_first,"cp-tab") do first_panes[tab.props.actions.click]=true end
+eq(first_panes["pane:14"],true)
+local kept_focused=empty_tab_tree(empty_tabs,13)
+local focused_empty=class_nodes(kept_focused,"cp-tab-empty")
+eq(#focused_empty,1)
+eq(focused_empty[1].props.actions.click,"pane:13")
+eq(has_class(focused_empty[1],"cp-selected"),true)
+eq(#class_nodes(kept_focused,"cp-tab"),2)
+local real_only=empty_tab_tree({empty_tabs[4],{id=75,pane=15,name="Other work",pane_count=1}},15)
+eq(#class_nodes(real_only,"cp-tab-empty"),0)
+eq(#class_nodes(real_only,"cp-tab"),2)
+end
 print("workspace rows retain identity when their focused block changes")
 
 local finished_data={

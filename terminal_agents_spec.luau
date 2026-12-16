@@ -72,6 +72,25 @@ h.suite("terminal agents", function(s)
 		local first = agents.state(nil, IDLE, 0)
 		s.eq(agents.state(first, TRUST, 1000).state, "waiting_input")
 	end)
+
+	s.test("harness banner text identifies each screen", function()
+		s.eq(agents.classify_screen("Welcome to Claude Code!\n> "), "claude")
+		s.eq(agents.classify_screen("Claude Code v1.2.3"), "claude")
+		s.eq(agents.classify_screen("OpenAI Codex\n> "), "codex")
+		s.eq(agents.classify_screen("Type your message or @path/to/file"), "gemini")
+		s.eq(agents.classify_screen("Aider v0.72.1"), "aider")
+	end)
+
+	s.test("plain shell output, empty and non-string screens are not classified", function()
+		s.eq(agents.classify_screen("$ ls\nREADME.md  spec"), nil)
+		s.eq(agents.classify_screen(""), nil)
+		s.eq(agents.classify_screen(nil), nil)
+		s.eq(agents.classify_screen(42), nil)
+	end)
+
+	s.test("a shell merely naming claude is not a harness screen", function()
+		s.eq(agents.classify_screen("$ which claude\n/opt/homebrew/bin/claude"), nil)
+	end)
 end)
 
 return true

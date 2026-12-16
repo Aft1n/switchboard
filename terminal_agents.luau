@@ -87,6 +87,25 @@ function M.classify_title(title, running_line)
 	return nil
 end
 
+-- Banner or placeholder text a harness prints. A remote pane has no process scan and its title
+-- may say nothing, so a screen read is the other evidence. Specific phrases only: a miss leaves
+-- the pane a plain terminal, a false hit would invent an agent.
+local SCREEN_SIGNS = {
+	{"claude", "Welcome to Claude Code"}, {"claude", "Claude Code v"},
+	{"codex", "OpenAI Codex"},
+	{"gemini", "Type your message or @path/to/file"},
+}
+
+-- Harness key for a screen's text, or nil.
+function M.classify_screen(text)
+	if type(text) ~= "string" or text == "" then return nil end
+	for _, sign in SCREEN_SIGNS do
+		if string.find(text, sign[2], 1, true) then return sign[1] end
+	end
+	if string.find(text, "Aider v%d") then return "aider" end
+	return nil
+end
+
 -- Strips harness glyphs; a shell, prompt, or bare directory title is not a name, so it
 -- falls back to the harness label.
 function M.clean_title(title, key, cwd)

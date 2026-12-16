@@ -494,3 +494,30 @@ html.csd .switchboard .cp-brand :is(button,a,input,select,[role="button"]) { -we
 .switchboard .cp-agent .cp-agent-model { opacity:0.65; }
 .switchboard .cp-agent .cp-step, .switchboard .cp-agent .cp-activity-label { opacity:0.7; }
 .switchboard .cp-agent .cp-step-running { opacity:0.85; }
+
+/* Hosts: reachability dots, other hosts' activity under the chip, group headings in the workspace list. */
+.switchboard .cp-host-wait { color:var(--warn); }
+.switchboard .cp-host-down { color:var(--bad,#e5534b); }
+.switchboard .cp-hosts-others { display:flex; flex-direction:column; gap:1px; padding:0 var(--sb-pad-x,2px) 3px calc(var(--sb-pad-x,2px) + 2px); }
+.switchboard .cp-host-other { display:flex; align-items:center; gap:6px; width:100%; min-height:20px; padding:2px 6px; border-radius:6px; background:transparent; color:var(--t3); text-align:left; }
+.switchboard .cp-host-other:hover { background:color-mix(in srgb,var(--ink) 8%,transparent); }
+.switchboard .cp-host-other-name { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:600; color:var(--t2); }
+.switchboard .cp-host-other-note { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:10px; color:var(--t4); }
+.switchboard .cp-host-needs .cp-host-other-note { color:var(--warn); }
+.switchboard .cp-host-busy .cp-host-other-note { color:var(--ok); }
+.switchboard .cp-host-divider { display:flex; align-items:center; gap:6px; padding:6px 6px 1px calc(var(--sb-pad-x,2px) + 4px); font-size:10px; color:var(--t4); }
+.switchboard .cp-host-divider-name { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--t3); }
+.switchboard .cp-host-divider-note { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+.switchboard .cp-host-reach-down .cp-host-divider-note, .switchboard .cp-host-reach-verify .cp-host-divider-note { color:var(--warn); }
+/* A card on a host that cannot be reached keeps its last state; it recedes and says why. */
+.switchboard .cp-agent.cp-unreachable { opacity:0.55; }
+.switchboard .cp-activity-unreachable { color:var(--warn); }
+
+/* Phone and tablet clients (Tern's phone shell): finger-sized rows and buttons, bottom safe area. */
+html.tn-phone .switchboard { font-size:15px; padding-bottom:12px; }
+html.tn-phone .switchboard :is(.cp-project, .cp-agent, .cp-host-other, .cp-tab-row > button) { min-height:44px; }
+html.tn-phone .switchboard .cp-heading .cp-host { height:32px; padding:2px 10px; }
+html.tn-phone .switchboard .cp-heading .cp-host-kind { font-size:11px; }
+html.tn-phone .switchboard .cp-heading :is(.cp-workspace-add, .cp-search) { width:36px; height:36px; max-height:none; flex:0 0 36px; }
+html.tn-phone .switchboard .cp-host-other-name { font-size:13px; }
+html.tn-phone .switchboard .cp-host-other-note, html.tn-phone .switchboard .cp-host-divider { font-size:12px; }

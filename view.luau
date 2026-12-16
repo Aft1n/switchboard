@@ -4,6 +4,7 @@ local usage = require("./usage")
 local section_sizes = require("./section_sizes")
 local project_colors = require("./project_colors")
 local terminal_agents = require("./terminal_agents")
+local host_info = require("./hosts")
 local M = {}
 -- Tern icons standing in for omp's per-tool glyphs; unknown tools keep the status mark.
 local TOOL_ICONS = {
@@ -40,7 +41,7 @@ local function spacing_vars(level)
 	end
 	return table.concat(out)
 end
-local LABELS = {working="Running", waiting_input="Needs input", idle="Idle", done="New result"}
+local LABELS = {working="Running", waiting_input="Needs input", idle="Idle", done="New result", unreachable="Unreachable"}
 local STATE_ICONS = {waiting_input="bell", idle="minus", done="sparkle", failed="error", closed="box"}
 local function state_icon(state, finished)
 	if state == "idle" and finished then return "check" end
@@ -191,12 +192,62 @@ function M.render(ui, data, focused, cache)
 	for _, item in data.projects do
 		if tostring(item.id) == lift_id then lift_name = item.name; break end
 	end
-	-- Workspaces follow the host chip; agents stay unified across hosts.
-	local shown = {}
+	-- Workspaces: the current host's first, then each other host's under a heading ("all hosts",
+	-- on by default); off, they follow the host chip. Agents stay unified across hosts.
+	local show_all_hosts = settings.all_hosts ~= false
+	local current_gid = data.host and data.host.id
+	local function group_of(p) return if p.host then p.host.id else current_gid end
+	local shown, group_hosts, order = {}, {}, {}
 	for _, p in data.projects do
-		if not data.host or p.host == nil or p.host.id == data.host.id then table.insert(shown, p) end
+		local gid = group_of(p)
+		if show_all_hosts or not data.host or gid == current_gid then
+			table.insert(shown, p)
+			order[p] = #shown
+			if p.host then group_hosts[gid] = p.host end
+		end
+	end
+	-- Stable by host: the current one first, the rest by name; order inside a host is kept.
+	table.sort(shown, function(a, b)
+		local ga, gb = group_of(a), group_of(b)
+		if ga ~= gb then
+			if ga == current_gid then return true end
+			if gb == current_gid then return false end
+			local na, nb = tostring(group_hosts[ga] and group_hosts[ga].name), tostring(group_hosts[gb] and group_hosts[gb].name)
+			if na ~= nb then return na < nb end
+			return tostring(ga) < tostring(gb)
+		end
+		return order[a] < order[b]
+	end)
+	local multi_host, first_gid = false, nil
+	for i, p in shown do
+		if i == 1 then first_gid = group_of(p) elseif group_of(p) ~= first_gid then multi_host = true end
+	end
+	local last_gid = nil
+	local function host_divider(gid)
+		local host = group_hosts[gid] or data.host
+		local reach = host_info.reach(host)
+		local note = if reach ~= "ok" then host_info.reason(host) elseif host and host.kind == "local" then "this computer" else (host_info.rtt(host) or "")
+		local divider = el("div", "cp-host-divider cp-host-reach-" .. reach, {
+			text("cp-host-dot" .. (if reach == "ok" then " cp-host-connected" elseif reach == "wait" then " cp-host-wait" else " cp-host-down"), "●"),
+			text("cp-host-divider-name", tostring(host and host.name or "Host")),
+			text("cp-host-divider-note", note),
+		})
+		divider.p.key = "host-divider" .. tostring(gid)
+		return divider
+	end
+	-- Other hosts' activity, so work on a VPS shows without switching to it.
+	local others = host_info.others(data.hosts, data.agents, current_gid)
+	local others_sig = {}
+	for _, entry in others do
+		table.insert(others_sig, join(entry.host.id, entry.host.name, entry.reach, entry.working, entry.waiting, entry.total))
 	end
 	for _, p in shown do
+		local gid = group_of(p)
+		if multi_host and gid ~= last_gid then
+			last_gid = gid
+			table.insert(projects, host_divider(gid))
+		end
+
 		local workspace_key = tostring(p.id)
 		local expanded = #p.tabs > 0 and (if data.workspace_expanded and data.workspace_expanded[workspace_key] ~= nil
 			then data.workspace_expanded[workspace_key] else p.current == true
@@ -269,7 +320,13 @@ function M.render(ui, data, focused, cache)
 				workspace_key, workspace_key, workspace_key, workspace_key, workspace_key, workspace_key))
 		end
 		if expanded then
+			-- One empty tab is enough: the focused one if it is empty, else the first.
+			local keep_empty
 			for _, t in p.tabs do
+				if t.empty and (keep_empty == nil or t.pane == focused) then keep_empty = t.id end
+			end
+			for _, t in p.tabs do
+				if t.empty and t.id ~= keep_empty then continue end
 				local tab_key = string.format("%.0f",t.id)
 				local signature = join(
 					"tab", t.id, t.name, t.secondary, t.pane, t.pane_count, t.empty,
@@ -330,7 +387,8 @@ function M.render(ui, data, focused, cache)
 			color_class, sub_open, progress_key(p), subagents_key(subagents)
 		)
 		return cached(cache, "agent:" .. tostring(a.pane), signature, function()
-		local state_label = if a.state == "idle" and (a.finished or (a.finished_at or 0) > 0) then "Finished" else (LABELS[a.state] or a.state)
+		local unreachable = a.host ~= nil and not host_info.reachable(a.host)
+		local state_label = if unreachable then "Unreachable" elseif a.state == "idle" and (a.finished or (a.finished_at or 0) > 0) then "Finished" else (LABELS[a.state] or a.state)
 		local metadata = {}
 		if a.host and show_hosts then
 			local badge=el("span","cp-agent-host cp-agent-host-" .. a.host.kind .. (if a.host.state~="connected" then " cp-agent-host-offline" else ""))
@@ -350,7 +408,7 @@ function M.render(ui, data, focused, cache)
 		if a.harness then table.insert(top, harness_mark(a.harness)) end
 		table.insert(top, text("cp-label", a.name))
 		if show_status then
-			local badge = { if a.state == "working" then keyed(el("span","cp-working-orbit",{el("span","cp-orbit-core")}),"orbit") else icon(state_icon(a.state, a.finished or (a.finished_at or 0) > 0),"cp-state-icon") }
+			local badge = { if a.state == "working" and not unreachable then keyed(el("span","cp-working-orbit",{el("span","cp-orbit-core")}),"orbit") else icon(state_icon(if unreachable then "unreachable" else a.state, a.finished or (a.finished_at or 0) > 0),"cp-state-icon") }
 			if show_state_text then table.insert(badge, text("cp-state", state_label)) end
 			table.insert(top, el("div", "cp-agent-status", badge))
 		end
@@ -376,8 +434,10 @@ function M.render(ui, data, focused, cache)
 			local label = ACTIVITY_LABELS[a.activity_status] or "Activity unavailable"
 			step_node = text("cp-activity-label" .. (if a.activity_status=="working" then " cp-activity-working" else ""),label)
 		end
+		-- Cards on a host that cannot be reached keep their last state; say so instead of showing it.
+		if unreachable then step_node = text("cp-activity-label cp-activity-unreachable", host_info.reason(a.host)) end
 		if step_node then table.insert(children, step_node) end
-		if show_todo and todo then
+		if show_todo and todo and not unreachable then
 			local count = tostring(todo.done) .. " / " .. tostring(todo.total)
 			local count_node = text("cp-progress-count", count)
 			count_node.p.title = tostring(todo.done) .. " of " .. tostring(todo.total) .. " tasks done"
@@ -388,9 +448,9 @@ function M.render(ui, data, focused, cache)
 			table.insert(children, el("div", "cp-agent-progress", {meter, count_node}))
 		end
 		local pane_key=string.format("%.0f",a.pane)
-		local agent = el("button", "cp-card-agent" .. pane_key .. " cp-agent cp-" .. a.state .. (if a.pane == focused then " cp-agent-selected" else ""), children, nil, "pane:" .. pane_key)
+		local agent = el("button", "cp-card-agent" .. pane_key .. " cp-agent cp-" .. (if unreachable then "unreachable" else a.state) .. (if a.pane == focused then " cp-agent-selected" else ""), children, nil, "pane:" .. pane_key)
 		local hint={a.name}
-		if a.host then table.insert(hint,(if a.host.kind=="local" then "Local · " else "Remote · ") .. a.host.name) end
+		if a.host then table.insert(hint,(if a.host.kind=="local" then "Local · " else "Remote · ") .. a.host.name .. (if unreachable then " · " .. host_info.reason(a.host) else "")) end
 		if a.cwd and a.cwd~="" then table.insert(hint,a.cwd) end
 		if p and #p.steps>0 then
 			for i=math.max(1,#p.steps-2),#p.steps do
@@ -713,7 +773,7 @@ function M.render(ui, data, focused, cache)
 		show_isolation, show_todo, show_tab_meta, show_subagents, show_launchers, padding, spacing, top_pad, show_state_text, brand_left,
 		#shown, #data.agents, #closed,
 		data.pins_open, #pins, pin_root_sig,
-		h and join(h.id, h.kind, h.state, h.name) or "-", sizes[1], sizes[2],
+		h and join(h.id, h.kind, h.state, h.name) or "-", show_all_hosts, table.concat(others_sig, SEP), sizes[1], sizes[2],
 		table.concat(shortcut_sig, SEP), table.concat(park_sig, SEP), table.concat(slot_order, SEP)
 	)
 	local memo = cache and root_memos[cache]
@@ -722,12 +782,30 @@ function M.render(ui, data, focused, cache)
 	local host_nodes = {}
 	if data.host then
 		local h = data.host
-		local host = ui.el("button",{class="cp-host",title="Switch Tern host · " .. h.name .. ". Running tasks stay on their original host.",
+		local reach = host_info.reach(h)
+		local rtt = host_info.rtt(h)
+		local tip = "Switch Tern host · " .. h.name .. (if rtt then " · " .. rtt else "") .. (if reach ~= "ok" then "\n" .. host_info.reason(h) else "") .. "\nRunning tasks stay on their original host."
+		local host = ui.el("button",{class="cp-host cp-host-reach-" .. reach,title=tip,
 			attrs={["aria-label"]="Switch host: " .. h.name},actions={click="switch-host"}}, {
-			text("cp-host-dot" .. (if h.state == "connected" then " cp-host-connected" else ""),"●"),
-			text("cp-host-kind",if h.kind == "local" then "LOCAL" else "VPS"),icon("chev-r","cp-host-chevron"),
+			text("cp-host-dot" .. (if reach == "ok" then " cp-host-connected" elseif reach == "wait" then " cp-host-wait" else " cp-host-down"),"●"),
+			text("cp-host-kind",if h.kind == "local" then "LOCAL" else tostring(h.name or "VPS")),icon("chev-r","cp-host-chevron"),
 		})
 		table.insert(host_nodes,host)
+	end
+	local other_nodes = {}
+	for _, entry in others do
+		local dot = if entry.reach == "ok" then " cp-host-connected" elseif entry.reach == "wait" then " cp-host-wait" else " cp-host-down"
+		local busy = if entry.waiting > 0 then " cp-host-needs" elseif entry.working > 0 then " cp-host-busy" else ""
+		local row = ui.el("button",{class="cp-host-other cp-host-reach-" .. entry.reach .. busy,
+			title=tostring(entry.host.name) .. " · " .. host_info.summary(entry) .. "\nClick to switch to this host.",
+			attrs={["aria-label"]="Switch to " .. tostring(entry.host.name) .. ": " .. host_info.summary(entry)},
+			actions={click="host-pick:" .. tostring(entry.host.id)}}, {
+			text("cp-host-dot" .. dot,"●"),
+			text("cp-host-other-name", tostring(entry.host.name)),
+			text("cp-host-other-note", host_info.summary(entry)),
+		})
+		row.p.key = "host-other" .. tostring(entry.host.id)
+		table.insert(other_nodes,row)
 	end
 	local workspaces_tools = el("div","cp-heading-tools",{
 		text("cp-count", tostring(#shown)),
@@ -742,8 +820,9 @@ function M.render(ui, data, focused, cache)
 	})
 	local projects_section = {
 		projects_heading,
-		ui.el("div", {class="cp-projects" .. (if data.workspace_lift then " cp-lift" else "")}, projects),
 	}
+	if #other_nodes > 0 then table.insert(projects_section, el("div","cp-hosts-others",other_nodes)) end
+	table.insert(projects_section, ui.el("div", {class="cp-projects" .. (if data.workspace_lift then " cp-lift" else "")}, projects))
 	if (data.restore_tree or 0) > 0 then
 		-- A daemon reset left saved projects out of the live tree: rebuild them without spawning agents.
 		local restore = el("button", "cp-restore-tree", {
@@ -878,9 +957,12 @@ function M.render(ui, data, focused, cache)
 	for _, node in brand_tools do table.insert(brand_children, node) end
 	local footer_children = {}
 	if show_launchers then table.insert(footer_children, launchers) end
+	-- Limits come from this computer's omp and provider logins; a VPS agent may use another account.
+	local quotas_node = el("div", "cp-quotas", quota_nodes)
+	quotas_node.p.title = "Provider limits for the accounts on this computer"
 	table.insert(footer_children, el("div","cp-footer-bottom", {
 		ui.button("",{icon="undo",title="Switch to the original Tern sidebar",aria="Switch to the original Tern sidebar",variant="quiet",size="sm",actions={click="restore"}}),
-		el("div", "cp-quotas", quota_nodes),
+		quotas_node,
 		ui.button("",{icon="sliders",title="Switchboard settings",aria="Switchboard settings",variant="quiet",size="sm",actions={click="settings"}}),
 	}))
 	local tree = el("div", "switchboard", {

@@ -46,6 +46,16 @@ function M.size(cx,tab,pane,want,side)
  end
 end
 
+-- One sample of the focused sidebar's width. `seen` is the width last set or accepted, `cand` the earlier
+-- sample that differed ({pane,tab,width}). A change within `tol` is the same width (Tern resizes in
+-- whole cells); a different one counts as a drag once a second sample agrees, so a drag in progress is
+-- not saved at every step. Returns "same", "wait" or "commit", and the candidate to keep.
+function M.drag_step(cand,pane,tab,width,seen,tol)
+ if math.abs(width-seen)<=tol then return "same",nil end
+ if cand and cand.pane==pane and math.abs(cand.width-width)<=tol/2 then return "commit",nil end
+ return "wait",{pane=pane,tab=tab,width=width}
+end
+
 local function ratioAt(node,pane)
  if not node or node.pane then return nil end
  if node[1].pane==pane then return node.ratio or 0.5 end

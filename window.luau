@@ -196,6 +196,8 @@ local terminal_scan = {at = -math.huge, busy = false}
 local terminal_records = {}
 local terminal_reads = {}
 local remote_keys = {}
+ext.remote_probes = {}
+ext.host_info = require("./hosts")
 local terminal_notices = {}
 
 local function agent_infos(cx)
@@ -386,7 +388,7 @@ end
 -- Returns false (after a toast) when the host is not connected.
 local function use_host(cx,host)
 	if not host then return true end
-	if host.state ~= "connected" then cx:toast("info","Host unavailable",host.name .. " · " .. host.state); return false end
+	if not ext.host_info.reachable(host) then cx:toast("info","Host unavailable",host.name .. " · " .. ext.host_info.reason(host)); return false end
 	if host.id ~= cx.hosts:current().id then cx.hosts:switch(host.id) end
 	return true
 end
@@ -403,7 +405,8 @@ local function all_infos(cx)
 	local infos = agent_infos(cx)
 	local omp = {}
 	for _, info in infos do omp[info.pane] = true end
-	local next_remote, live = {}, {}
+	local next_remote, live, next_probes = {}, {}, {}
+	local probes_left = 1
 	local host_of_pane = {}
 	for _, host in hosts_list(cx) do
 		for _, id in host.panes or {} do host_of_pane[id] = host_of_pane[id] or host end
@@ -415,6 +418,16 @@ local function all_infos(cx)
 			if host and host.kind == "remote" then
 				key = terminal_agents.classify_title(pane.title, pane.running and pane.running.line)
 				if not key and not pane.at_prompt then key = remote_keys[pane.pane] end
+				-- No title evidence: read the screen for a harness banner. One pane per call, each
+				-- at most every 30 s, and only while its host answers.
+				next_probes[pane.pane] = ext.remote_probes[pane.pane]
+				if not key and not pane.at_prompt and probes_left > 0 and ext.host_info.reachable(host)
+					and tern.now() - (ext.remote_probes[pane.pane] or -math.huge) >= 30000 then
+					probes_left -= 1
+					next_probes[pane.pane] = tern.now()
+					local ok, text = pcall(function() return cx.session:read(pane.pane, {as="text", lines=25, scrollback=false}) end)
+					if ok then key = terminal_agents.classify_screen(text) end
+				end
 				next_remote[pane.pane] = key
 			else
 				key = terminal_panes[pane.pane]
@@ -426,7 +439,7 @@ local function all_infos(cx)
 			end
 		end
 	end
-	remote_keys = next_remote
+	remote_keys, ext.remote_probes = next_remote, next_probes
 	for pane in terminal_records do
 		if not live[pane] then terminal_records[pane] = nil; terminal_reads[pane] = nil end
 	end
@@ -761,6 +774,7 @@ local function hint_missing_host(cx,kind,title)
 end
 
 local function place(cx,target,prewarm)
+ if ext.collapsed then return end
  local tab=target and cx.session:tab_of(target)
  if not tab then return end
  local side=if sidebar_settings.right_side==true then "right" else "left"
@@ -1613,6 +1627,8 @@ end
 local function structure_pass(cx, prewarm)
 	apply_navigation(false)
 	discover(cx)
+	local adopted,adopt_err=pcall(ext.adopt,cx)
+	if not adopted then tern.log.warn("switchboard: adopt failed: " .. tostring(adopt_err)) end
 	local target = cx.session:focused()
 	if target and owned[target] then
 		local tab=cx.session:tab_of(target)
@@ -1673,6 +1689,7 @@ end
 
 -- User paths (navigate, sidebar actions, close, lift) place and repaint in the same callback.
 refresh = function(cx)
+	if enabled and not ext.vt then ext.vt=true; pcall(cx.command,cx,"tabs:vertical") end
 	guarded(cx, function()
 		if structure_pass(cx, false) then present_now(cx) end
 	end)
@@ -1727,8 +1744,9 @@ local function restore(cx)
 	local current=tab and pending[tab]
 	local shape=tab and cx.session:layout(tab)
 	local width=shape and placement.share(shape.root,current)
-	if width then sidebar_share=math.clamp(width,0.15,0.6); tern.kv.set("native_sidebar_share",sidebar_share) end
+	if width then sidebar_share=math.clamp(width,ext.min_share,0.6); tern.kv.set("native_sidebar_share",sidebar_share) end
 	enabled = false
+	if ext.vt then ext.vt=nil; pcall(cx.command,cx,"tabs:horizontal") end
 	tern.kv.set("enabled", false)
 	tern.css("navigation", "")
 	tern.css("quota-arcs", "")
@@ -1935,7 +1953,7 @@ end
 
 local function sidebar_width_menu(cx)
 	local items={}
-	for _,percent in {16,18,20,22,24,28,32,40} do
+	for _,percent in {12,14,16,18,20,22,24,28,32,40} do
 		table.insert(items,{label=tostring(percent) .. "% of window",share=percent/100,current=math.abs(sidebar_share-percent/100)<0.01})
 	end
 	cx:pick({items=items,placeholder="Sidebar width · or drag Tern's divider"}):next(function(item,_,nextCx)
@@ -1961,6 +1979,7 @@ local function settings_menu(cx)
 		{label="Show closed agents", detail="Remembered agents that closed, until the broom clears them", toggle="closed", default=true, current=sidebar_setting_on("closed",true)},
 		{label="Show current step", detail="The latest tool step on each agent card", toggle="steps", default=true, current=sidebar_setting_on("steps",true)},
 		{label="Show host badges", detail="Local or remote host marker on agent cards", toggle="hosts", default=true, current=sidebar_setting_on("hosts",true)},
+		{label="Workspaces from all hosts", detail="List every host's workspaces under its name; off shows the current host only", toggle="all_hosts", default=true, current=sidebar_setting_on("all_hosts",true)},
 		{label="Show agent status", detail="Running, needs input or finished on agent cards", toggle="card_status", default=true, current=sidebar_setting_on("card_status",true)},
 		{label="Show state labels", detail="Off keeps the state icon and gives the session name more width", toggle="card_state_text", default=true, current=sidebar_setting_on("card_state_text",true)},
 		{label="Show project name", detail="The project line on agent cards", toggle="card_project", default=true, current=sidebar_setting_on("card_project",true)},
@@ -2124,6 +2143,37 @@ local function toggle_sidebar(cx)
 end
 tern.command({id="toggle", title="Toggle Switchboard sidebar", run=toggle_sidebar})
 tern.command({id="sb", title="SB: toggle Switchboard sidebar", run=toggle_sidebar})
+-- Hide or show Switchboard's sidebar in place. ⌘B is the menu item View > Hide Sidebar, which Tern disables
+-- (and still lets swallow the key) unless the window has side tabs, so refresh() switches to side tabs: the
+-- plugin already hides both tab strips. Then ⌘B starts toggle_sidebar and the override below runs.
+-- With Switchboard off the key runs Tern's own sidebar toggle.
+ext.collapse=function(cx)
+	if not enabled then cx:command("toggle_sidebar"); return end
+	ext.collapsed=not ext.collapsed
+	tern.kv.set("sidebar_collapsed",ext.collapsed)
+	tern.log.warn("switchboard: sidebar collapsed=" .. tostring(ext.collapsed))
+	ext.drag={}
+	if ext.collapsed then
+		-- Tern keeps a pane at least 10% wide, so a shrunk pane leaves an empty strip: close the panes instead
+		-- (restore's teardown without bringing Tern's own sidebar back) and let the next expand recreate them.
+		local focused=cx.session:focused()
+		local tab=focused and cx.session:tab_of(focused)
+		local shape=tab and cx.session:layout(tab)
+		local width=shape and pending[tab] and placement.share(shape.root,pending[tab])
+		if width then sidebar_share=math.clamp(width,ext.min_share,0.6); tern.kv.set("native_sidebar_share",sidebar_share) end
+		discover(cx)
+		for pane in owned do pcall(cx.layout.close,cx.layout,pane) end
+		owned, last, pending, is_canvas, creating, width_seen, applied_share = {}, {}, {}, {}, {}, {}, {}
+		active_sidebar=nil
+		return
+	end
+	applied_share={}
+	last={}
+	force_until=tern.now()+3000
+	refresh(cx)
+end
+tern.command({id="collapse", title="Switchboard: hide or show the sidebar", run=ext.collapse})
+pcall(tern.override,"toggle_sidebar",function(cx) ext.collapse(cx); return true end)
 -- Rebuilds the projects a daemon reset took away from the saved tree; their agent tabs are kept as
 -- resumable Closed cards, so a restore never spawns a dozen omp processes on its own.
 launchers.restore_tree = function(cx)
@@ -2282,7 +2332,7 @@ tern.command({id="previous-agent",title="Switchboard: previous agent",run=functi
 tern.command({id="shortcuts",title="Switchboard: keyboard shortcuts",run=shortcut_guide})
 tern.command({id="inbox",title="Switchboard: Tern needs you",run=function(cx)cx:action("inbox")end})
 tern.command({id="restore-tree",title="Switchboard: restore saved tree",run=function(cx)launchers.restore_tree(cx)end})
-for _,binding in {{"alt+j","next-agent"},{"alt+k","previous-agent"},{"alt+shift+n","new-chat-tab"},{"alt+/","shortcuts"},{"alt+shift+s","toggle"}} do
+for _,binding in {{"alt+j","next-agent"},{"alt+k","previous-agent"},{"alt+shift+n","new-chat-tab"},{"alt+/","shortcuts"},{"alt+shift+s","toggle"},{"alt+shift+b","collapse"}} do
 	tern.bind(binding[1],"plugin.switchboard." .. binding[2])
 end
 for index=1,9 do
@@ -2330,6 +2380,63 @@ function workspace_for_path(cx, path)
 	return best
 end
 
+-- A tab opened outside Switchboard (tern DIR, a shell, a script) lands in Tern's fallback "Default" workspace even
+-- when its folder belongs to a project. Move such a one-pane tab into that project's workspace. Matches only a
+-- workspace's saved folder or the folder of a pane already in it. A workspace claims subfolders only when its folder is named like it (Developer/Structor for "Structor"), so a broad Developer or home workspace never swallows them; anything unmatched stays in Default.
+ext.adopt=function(cx)
+	if tern.now()-(ext.adopt_at or 0)<5000 then return end
+	ext.adopt_at=tern.now()
+	local defaults={}
+	for _,session in cx.session:sessions() do if session.name=="Default" then defaults[session.id]=true end end
+	if next(defaults)==nil then return end
+	local function norm(value) return string.lower((string.gsub(value,"/+$",""))) end
+	local home=norm(tern.getenv("HOME") or "")
+	local tab_session,content,roots,agent_cwd={},{},{},{}
+	-- An agent pane may report no folder of its own; the agent list knows where it runs.
+	for _,agent in cx.agents:list() do if type(agent.cwd)=="string" and agent.cwd~="" then agent_cwd[agent.pane]=agent.cwd end end
+	local function cwd_of(pane) local value=agent_cwd[pane.pane] or pane.cwd; return if type(value)=="string" and value~="" then value else nil end
+	for _,tab in cx.session:tabs() do tab_session[tab.id]=tab.session end
+	for _,pane in cx.session:panes() do
+		if pane.tab and not owned[pane.pane] then
+			content[pane.tab]=content[pane.tab] or {}
+			table.insert(content[pane.tab],pane)
+			local session=tab_session[pane.tab]
+			local folder=cwd_of(pane)
+			if session and not defaults[session] and folder then
+				roots[session]=roots[session] or {}
+				table.insert(roots[session],{folder=folder,exact=true})
+			end
+		end
+	end
+	for _,session in cx.session:sessions() do
+		local saved=project_paths[string.format("%.0f",session.id)]
+		if not defaults[session.id] and saved then
+			roots[session.id]=roots[session.id] or {}
+			table.insert(roots[session.id],{folder=saved,exact=false,own=string.lower(string.match(saved,"([^/]+)/*$") or "")==string.lower(session.name or "")})
+		end
+	end
+	local current=cx.hosts:current().id
+	for tab,panes in content do
+		local pane=panes[1]
+		local host=#panes==1 and defaults[tab_session[tab]] and host_of(cx,"panes",pane.pane)
+		local cwd=cwd_of(pane)
+		if host and host.id==current and cwd then
+			local wanted,best,best_score=norm(cwd),nil,0
+			for session,list in roots do
+				for _,root in list do
+					local seen=norm(root.folder)
+					local value=if seen==wanted then 2 elseif root.own and seen~=home and seen~="" and under(seen,wanted) then 1 else 0
+					if value>best_score then best,best_score=session,value end
+				end
+			end
+			if best then
+				tern.log.warn(string.format("switchboard: moving tab %s (%s) from Default into workspace %s",tostring(tab),cwd,tostring(best)))
+				pcall(cx.layout.move_to_new_tab,cx.layout,pane.pane,best,{focus=false})
+				return
+			end
+		end
+	end
+end
 local function sidebar_action(ev, cx)
 	-- Runs a palette action only when Tern currently offers it; a disabled plugin action says why instead of failing.
 	local function run_action(id,label)
@@ -2701,16 +2808,27 @@ local function sidebar_action(ev, cx)
 	if ev.act == "switch-host" then
 		local items = {}
 		for _, host in cx.hosts:list() do
-			table.insert(items,{label=host.name,detail=(if host.kind == "local" then "This Mac" else host.address or "Remote") .. " · " .. host.state,
-				current=host.current,host=host.id,connected=host.state == "connected"})
+			table.insert(items,{label=host.name,detail=(if host.kind == "local" then "This Mac" else host.address or "Remote") .. " · " .. (if ext.host_info.reachable(host) then (ext.host_info.rtt(host) or "connected") else ext.host_info.reason(host)),
+				current=host.current,host=host.id,connected=ext.host_info.reachable(host),reason=ext.host_info.reason(host)})
 		end
 		if #items > 0 then
 			cx:pick({items=items,placeholder="Switch Tern host · running tasks stay on their host",action="switch"}):next(function(item,err,nextCx)
 				if err or not item or not nextCx then return end
-				if not item.connected then nextCx:toast("info","Host is not connected","Reconnect or verify this host in Tern’s host controls."); return end
+				if not item.connected then nextCx:toast("info","Host is not connected",item.reason or "Reconnect or verify this host in Tern’s host controls."); return end
 				nextCx.hosts:switch(item.host)
 				refresh(nextCx)
 			end)
+		end
+		return true
+	end
+	local picked_host = if type(ev.act) == "string" then string.match(ev.act,"^host%-pick:(%d+)$") else nil
+	if picked_host then
+		for _, host in cx.hosts:list() do
+			if tostring(host.id) == picked_host then
+				if not ext.host_info.reachable(host) then cx:toast("info",tostring(host.name) .. " is not connected",ext.host_info.reason(host))
+				elseif not host.current then cx.hosts:switch(host.id); refresh(cx) end
+				break
+			end
 		end
 		return true
 	end
@@ -3018,6 +3136,7 @@ local function poll(cx)
 	if update_ready~=previous_update then refresh_due=true end
 	t = lap("poll prelude", t)
 	if cx and enabled then
+		pcall(ext.sample_width,cx)
 		local focus=cx.session:focused()
 		local tab=focus and cx.session:tab_of(focus)
 		local content=false
