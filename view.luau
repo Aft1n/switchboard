@@ -138,6 +138,7 @@ function M.render(ui, data, focused, cache)
 	local show_tab_meta = settings.tab_meta ~= false
 	local show_subagents = settings.subagents ~= false
 	local show_launchers = settings.launchers ~= false
+	local show_brand = settings.brand ~= false
 	local padding = math.max(0, math.min(12, math.floor(tonumber(settings.padding) or 5)))
 	local spacing = math.max(0, math.min(3, math.floor(tonumber(settings.spacing) or 2)))
 	local top_pad = if data.fullscreen == true then 4 else 7
@@ -770,7 +771,7 @@ function M.render(ui, data, focused, cache)
 		data.sidebar_pane, data.sidebar_host, data.workspace_lift, data.quota_state,
 		data.inbox_count, data.update_ready, data.park_open, data.restore_tree, data.restore_tabs, data.restore_sig,
 		show_closed, show_steps, show_hosts, show_quotas, show_status, show_project, show_model,
-		show_isolation, show_todo, show_tab_meta, show_subagents, show_launchers, padding, spacing, top_pad, show_state_text, brand_left,
+		show_isolation, show_todo, show_tab_meta, show_subagents, show_launchers, padding, spacing, top_pad, show_state_text, brand_left, show_brand,
 		#shown, #data.agents, #closed,
 		data.pins_open, #pins, pin_root_sig,
 		h and join(h.id, h.kind, h.state, h.name) or "-", show_all_hosts, table.concat(others_sig, SEP), sizes[1], sizes[2],
@@ -807,8 +808,16 @@ function M.render(ui, data, focused, cache)
 		row.p.key = "host-other" .. tostring(entry.host.id)
 		table.insert(other_nodes,row)
 	end
+	local function search_button(act, label)
+		local button = el("button", "cp-search", {icon("search","cp-search-icon")}, nil, act)
+		button.p.key = act
+		button.p.title = label
+		button.p.attrs = {["aria-label"]=label}
+		return button
+	end
 	local workspaces_tools = el("div","cp-heading-tools",{
 		text("cp-count", tostring(#shown)),
+		search_button("search-workspaces", "Search workspaces"),
 		el("button", "cp-workspace-add", {icon("plus","cp-workspace-add-icon")}, nil, "new-workspace"),
 	})
 	local workspaces_end_children = {}
@@ -875,6 +884,7 @@ function M.render(ui, data, focused, cache)
 	for _, card in park_cards do table.insert(projects_section, card) end
 	local tools = {}
 	local pin_title = "Pinned agents · " .. (if #pins > 0 then tostring(#pins) else "none yet")
+	table.insert(tools, search_button("search-agents", "Search agent tabs and sessions"))
 	local pin_children = {icon("pin", "cp-pins-icon")}
 	if #pins > 0 then table.insert(pin_children, text("cp-pin-count", tostring(#pins))) end
 	local pin_toggle = el("button", "cp-pins-toggle" .. (if data.pins_open then " cp-pins-open" else ""), pin_children, nil, "toggle-pins")
@@ -952,9 +962,11 @@ function M.render(ui, data, focused, cache)
 		update.p.attrs = {["aria-label"]="Tern update ready"}
 		table.insert(brand_tools, update)
 	end
-	local brand_children = {el("span","cp-switchboard-mark"), text("cp-brand-name", "Switchboard"),
-		el("span","cp-brand-spacer")}
+	-- Hidden, the logo and its row go away to free the height; a ready Tern update keeps a bare row for its icon.
+	local brand_children = if show_brand then {el("span","cp-switchboard-mark"), text("cp-brand-name", "Switchboard"),
+		el("span","cp-brand-spacer")} else {el("span","cp-brand-spacer")}
 	for _, node in brand_tools do table.insert(brand_children, node) end
+	local brand_class = if show_brand or data.update_ready then "cp-brand" else "cp-brand cp-brand-hidden"
 	local footer_children = {}
 	if show_launchers then table.insert(footer_children, launchers) end
 	-- Limits come from this computer's omp and provider logins; a VPS agent may use another account.
@@ -966,7 +978,7 @@ function M.render(ui, data, focused, cache)
 		ui.button("",{icon="sliders",title="Switchboard settings",aria="Switchboard settings",variant="quiet",size="sm",actions={click="settings"}}),
 	}))
 	local tree = el("div", "switchboard", {
-		el("div", "cp-brand", brand_children),
+		el("div", brand_class, brand_children),
 		el("div", "cp-sections", {
 			ui.node("split", {
 				key="sections", role="switchboard.sections", grow=1, dir="col",

@@ -37,13 +37,25 @@ local creating = {}
 -- Re-send the tree for a moment after a reload or a newly created sidebar: the
 -- block host may not be listening yet, and a deduped event would be lost forever.
 local force_until = tern.now() + 5000
-local order_timer
+local ext={closing={},at=-math.huge,titles={}}
+-- Pane titles look up by tab id; small and stable, so every sidebar can be named
+-- without another native session call per pane.
+function ext.title_map(projects)
+	local map={}
+	for _,project in projects or {} do
+		for _,row in project.tabs or {} do
+			local id=row.id
+			if id and not map[id] then map[id]=project.name or row.name end
+		end
+	end
+	return map
+end
 local active_sidebar
 local width_seen = {}
 local applied_share = {}
 local last = {}
 local function forget_pane(pane)
-	last[pane]=nil; width_seen[pane]=nil; applied_share[pane]=nil
+	last[pane]=nil; width_seen[pane]=nil; applied_share[pane]=nil; ext.titles[pane]=nil
 	placement.owner.forget(pane)
 end
 local sidebar_snapshot
@@ -76,6 +88,7 @@ local agent_sessions=require("./agent_sessions")
 local executables=require("./executable")
 local launchers=require("./launchers")
 launchers.history = require("./tree_history")
+ext.search,ext.autoclose=require("./search"),require("./autoclose")
 local tern_bin=executables.tern_bin()
 -- Tern's update cache: `state.json` names the installed build; a newer build folder there is downloaded and
 -- waiting for a restart (the native "Update ready" chip reads the same place).
@@ -125,6 +138,9 @@ local project_colors_store=tern.kv.get("project_colors") or {next=1,colors={}}
 tern.css("project-colors", project_colors.css())
 local refresh
 local refresh_due, refresh_at = false, -math.huge
+-- An unchanged view repaints at most every 10 s (the literals below): the only time-dependent card
+-- text hides a completed todo after 10 minutes and quota countdowns are minute-grained, so the old
+-- 2 s heartbeat was the plugin's main timer-budget trip.
 -- Tern pauses the whole timer hook for 5 s..5 min after one callback runs over 50 ms; user paths must not wait on it.
 local timer_paused = false
 -- A card patch is only valid for a sidebar pane that saw the previous render: `synced` holds the render each pane last matched.
@@ -164,6 +180,8 @@ local workspace_lift, workspace_view
 local workspace_tab_counts={}
 local stamped_session
 local closing_native_tabs={}
+-- Last time each agent was seen working, waiting or focused (wall-clock ms, kv `agent_last_active`); idle auto-close reads it.
+ext.last_active=tern.kv.get("agent_last_active") or {}
 local focused_by_tab = {}
 local sidebar_share = tonumber(tern.kv.get("native_sidebar_share")) or 0.20
 local workspace_expanded = tern.kv.get("workspace_expanded") or {}
@@ -200,18 +218,23 @@ ext.remote_probes = {}
 ext.host_info = require("./hosts")
 local terminal_notices = {}
 
-local function agent_infos(cx)
+-- `panes` is the caller's one `cx.session:panes()` result: a pane lookup per agent is a native call,
+-- and dozens of those in one timer callback stack into a budget pause.
+local function agent_infos(cx, panes)
 	local infos=cx.agents:list()
 	local now=tern.now()
+	local focused=cx.session:focused()
+	local pane_by_id={}
+	for _,pane in panes or {} do pane_by_id[pane.pane]=pane end
 	for _,info in infos do
 		local raw=info.state
 		-- A moved or just-resumed agent pane can still carry the previous
 		-- session's "working" state. The pane's own busy flag is current.
-		local pane=cx.session:pane(info.pane)
+		local pane=pane_by_id[info.pane]
 		if raw=="working" and pane and pane.busy==false then raw="idle" end
 		if raw=="idle" or raw=="exited" or raw=="waiting_input" then completed_signals[info.pane]=nil end
 		local reported=completed_signals[info.pane] or raw
-		if (raw=="working" or completed_signals[info.pane]) and info.pane==cx.session:focused() then
+		if (raw=="working" or completed_signals[info.pane]) and info.pane==focused then
 			local cached=status_reads[info.pane]
 			if not cached or cached.raw~=raw or now-cached.at>=15000 then
 				local ok,tree=pcall(function()return cx.session:view(info.pane,{nodes=512})end)
@@ -297,10 +320,15 @@ local function sample(cx, infos, read)
 		local was_unavailable, was_empty = record.unavailable, record.empty_transcript
 		-- The transcript window is short; a missing todo gets one deeper look now and then, so a list whose
 		-- tool call scrolled out of the window still shows (progress.sample then carries it forward).
-		local deep = not record.snapshot.todo and (record.read_at == -math.huge or now-(record.deep_read_at or -math.huge)>=30000)
+		-- A 400-message read is the plugin's largest allocation, so after the first look only a pane the
+		-- user is watching keeps paying for it; an idle pane is already carried by its last snapshot.
+		local deep = not record.snapshot.todo and
+			(record.read_at == -math.huge or (now-(record.deep_read_at or -math.huge)>=60000
+				and (record.state=="working" or #(record.subagents or {})>0 or pick==focused)))
 		if deep then record.deep_read_at = now end
+		terminal_scan.step = "transcript read"
 		local ok, messages = pcall(function()
-			return cx.agents:transcript(pick, {last=if deep then 400 else 60})
+			return cx.agents:transcript(pick, {last=if deep then 200 else 60})
 		end)
 		if ok then
 			local session = pane_sessions[tostring(pick)]
@@ -310,7 +338,9 @@ local function sample(cx, infos, read)
 				for _, message in st.messages do table.insert(messages, message) end
 				if not st.busy and now - st.at >= 4000 then read_vibe(pick, session.file) end
 			end
+			terminal_scan.step = "subagent scan"
 			local children=subagents.clean(subagents.scan(messages,record.subagents,now,wall),wall)
+			terminal_scan.step = "subagent encode"
 			if tern.json.encode(children)~=tern.json.encode(record.subagents) then
 			 subagent_rows[string.format("%.0f",pick)]=children
 			 tern.kv.set("subagent_rows",subagent_rows)
@@ -322,10 +352,13 @@ local function sample(cx, infos, read)
 			local native_view
 			if pick==focused and record.read_at ~= -math.huge
 				and (record.dirty or not record.snapshot.todo or record.snapshot.todo.done<record.snapshot.todo.total) then
+				terminal_scan.step = "native view"
 				local view_ok,tree=pcall(function() return cx.session:view(pick,{nodes=256}) end)
 				if view_ok then native_view=tree end
 			end
+			terminal_scan.step = "progress sample"
 			local snapshot=progress.sample(messages,record.snapshot,record.state,native_view)
+			terminal_scan.step = "snapshot encode"
 			local snapshot_changed = record.read_at ~= -math.huge and tern.json.encode(snapshot) ~= tern.json.encode(record.snapshot)
 			if #record.subagents > 0 then
 				-- Once the parent is idle, keep the finished batch's todo and steps as
@@ -402,7 +435,8 @@ end
 -- Omp agents plus harnesses found in terminal panes. Terminal rows take their state from
 -- screen reads, so they never reach the omp transcript path.
 local function all_infos(cx)
-	local infos = agent_infos(cx)
+	local panes = cx.session:panes()
+	local infos = agent_infos(cx, panes)
 	local omp = {}
 	for _, info in infos do omp[info.pane] = true end
 	local next_remote, live, next_probes = {}, {}, {}
@@ -411,7 +445,7 @@ local function all_infos(cx)
 	for _, host in hosts_list(cx) do
 		for _, id in host.panes or {} do host_of_pane[id] = host_of_pane[id] or host end
 	end
-	for _, pane in cx.session:panes() do
+	for _, pane in panes do
 		if pane.kind == "terminal" and not omp[pane.pane] and not owned[pane.pane] then
 			local host = host_of_pane[pane.pane]
 			local key
@@ -773,22 +807,56 @@ local function hint_missing_host(cx,kind,title)
  cx:toast("info",title, "Switchboard could not draw its local sidebar here. Switch back with Switchboard: local host.")
 end
 
+-- Tern resizes in whole terminal cells (about 0.0055 of the window) and measures a hidden tab in other
+-- cell metrics, so shares closer than this are the same width. A tighter test re-resized tabs on every
+-- visit, and reading the tab just left (now hidden) mistook the metric difference for a dragged divider
+-- and pushed it to every tab.
+ext.tolerance=0.007
+ext.min_share=0.12
+-- ⌘B hides the sidebar by closing its panes (Tern keeps a pane at least 10% wide); the user's width stays in
+-- sidebar_share and the next ⌘B brings the panes back.
+ext.collapsed=tern.kv.get("sidebar_collapsed")==true
+ext.saved_share=tonumber(tern.kv.get("native_sidebar_share"))
+-- A moved divider is the user's: keep it for every tab. Logged so a width that drifts on its own can be traced.
+ext.drag={}
+ext.commit_width=function(cx,tab,pane,width)
+ tern.log.warn(string.format("switchboard: sidebar width %.4f -> %.4f (divider moved)",sidebar_share,width))
+ sidebar_share=math.clamp(width,ext.min_share,0.6)
+ tern.kv.set("native_sidebar_share",sidebar_share)
+ ext.saved_share=sidebar_share
+ applied_share[pane]=sidebar_share
+ width_seen[pane]=width
+ ext.drag={}
+ -- A divider dragged past the minimum snaps back so every tab shows the same width.
+ if math.abs(width-sidebar_share)>ext.tolerance then
+  pcall(placement.size,cx,tab,pane,sidebar_share,if sidebar_settings.right_side==true then "right" else "left")
+  local shape=cx.session:layout(tab)
+  width_seen[pane]=shape and placement.share(shape.root,pane) or sidebar_share
+ end
+end
+-- Sampled while the focused tab is on screen, from the poll. A change counts once two samples agree, so a
+-- drag in progress is not saved at every step.
+ext.sample_width=function(cx)
+ local focus=cx.session:focused()
+ local tab=focus and cx.session:tab_of(focus)
+ local pane=tab and pending[tab]
+ if ext.collapsed or not pane or pane~=active_sidebar or not width_seen[pane] then return end
+ local shape=cx.session:layout(tab)
+ local width=shape and placement.share(shape.root,pane)
+ if not width then return end
+ local action,candidate=placement.drag_step(ext.drag,pane,tab,width,width_seen[pane],ext.tolerance)
+ if action=="commit" then ext.commit_width(cx,tab,pane,width) else ext.drag=candidate or {} end
+end
 local function place(cx,target,prewarm)
  if ext.collapsed then return end
  local tab=target and cx.session:tab_of(target)
  if not tab then return end
  local side=if sidebar_settings.right_side==true then "right" else "left"
- -- Capture only changes made to the previously shown native divider. A
- -- background tab's old share must never overwrite the saved global width.
- if active_sidebar and cx.session:pane(active_sidebar) then
-  local previous_tab=cx.session:tab_of(active_sidebar)
-  local previous=previous_tab and cx.session:layout(previous_tab)
-  local width=previous and placement.share(previous.root,active_sidebar)
-  if width and width_seen[active_sidebar] and math.abs(width-width_seen[active_sidebar])>0.002 then
-   sidebar_share=math.clamp(width,0.15,0.6)
-   tern.kv.set("native_sidebar_share",sidebar_share)
-   applied_share[active_sidebar]=sidebar_share
-  end
+ -- Never read the tab just left: it is hidden now. A change sampled while it was on screen is kept.
+ local seen=ext.drag
+ if not prewarm and seen.pane and seen.pane==active_sidebar and cx.session:tab_of(seen.pane)~=tab then
+  if cx.session:pane(seen.pane) then ext.commit_width(cx,seen.tab,seen.pane,seen.width) end
+  ext.drag={}
  end
  local pane=pending[tab]
  local shape=cx.session:layout(tab)
@@ -835,34 +903,34 @@ local function place(cx,target,prewarm)
  end
  local info=cx.session:pane(pane)
  if info.floating then cx.layout:dock(pane,target,side,{focus=false}); shape=cx.session:layout(tab) end
- local root=shape.root
- local on_side=root.split=="right" and ((side=="left" and root[1] and root[1].pane==pane)
-  or (side=="right" and root[2] and root[2].pane==pane))
- if on_side then
-  if side=="left" and not active_sidebar and tern.kv.get("native_sidebar_share") then
-   sidebar_share=math.clamp(root.ratio,0.15,0.6)
-   applied_share[pane]=sidebar_share
-  end
-  -- A stable visited tab never retunes itself on a status/title poll. Only
-  -- a newly visited tab or a changed user width needs native ratio correction.
-  if not applied_share[pane] or math.abs(applied_share[pane]-sidebar_share)>0.002
-   or (pane~=active_sidebar and math.abs(placement.share(root,pane)-sidebar_share)>0.001) then
-   placement.size(cx,tab,pane,sidebar_share,side)
-   applied_share[pane]=sidebar_share
-  end
- else
-  local clean=model.clean_layout(shape.root,{[pane]=true})
-  if clean then
-   placement.wrap(cx,tab,pane,clean,sidebar_share,side)
-   placement.size(cx,tab,pane,sidebar_share,side)
-  end
-  applied_share[pane]=sidebar_share
+local root=shape.root
+local share=sidebar_share
+local on_side=root.split=="right" and ((side=="left" and root[1] and root[1].pane==pane)
+ or (side=="right" and root[2] and root[2].pane==pane))
+if on_side then
+ -- A stable visited tab never retunes itself on a status/title poll. Only
+ -- a newly visited tab or a changed user width needs native ratio correction.
+ if not applied_share[pane] or math.abs(applied_share[pane]-share)>ext.tolerance
+  or (pane~=active_sidebar and math.abs(placement.share(root,pane)-share)>ext.tolerance) then
+  local before=placement.share(root,pane)
+  placement.size(cx,tab,pane,share,side)
+  local after=placement.share(cx.session:layout(tab).root,pane)
+  tern.log.warn(string.format("switchboard: sidebar resize tab %s pane %s: %.4f -> %.4f (want %.4f, active=%s)",tostring(tab),tostring(pane),before or -1,after or -1,share,tostring(pane==active_sidebar)))
+  applied_share[pane]=share
+ end
+else
+ local clean=model.clean_layout(shape.root,{[pane]=true})
+ if clean then
+  placement.wrap(cx,tab,pane,clean,share,side)
+  placement.size(cx,tab,pane,share,side)
+ end
+ applied_share[pane]=share
   if not prewarm then cx.layout:focus(target) end
  end
  active_sidebar=pane
  local current=cx.session:layout(tab)
  width_seen[pane]=placement.share(current.root,pane)
- tern.kv.set("native_sidebar_share",sidebar_share)
+if ext.saved_share~=sidebar_share then ext.saved_share=sidebar_share; tern.kv.set("native_sidebar_share",sidebar_share) end
 end
 
 local function mark_quotas_stale()
@@ -1157,8 +1225,10 @@ local function render(cx, infos, reveal_target, visible_only)
 		end
 	end
 	if paths_changed then tern.kv.set("project_paths",project_paths) end
+	local tab_by_pane={}
+	for _,pane in panes do if pane.tab then tab_by_pane[pane.pane]=pane.tab end end
 	for _,pane in panes do if not owned[pane.pane] and pane.tab then known_agent_tabs[pane.pane]=pane.tab end end
-	for _,agent in data.agents do local tab=cx.session:tab_of(agent.pane);if tab then known_agent_tabs[agent.pane]=tab end end
+	for _,agent in data.agents do local tab=tab_by_pane[agent.pane];if tab then known_agent_tabs[agent.pane]=tab end end
 	if selected_workspace then for _,project in data.projects do project.current=project.id==selected_workspace end end
 	data.hosts=hosts
 	local current_host = cx.hosts:current()
@@ -1354,7 +1424,7 @@ local function render(cx, infos, reveal_target, visible_only)
 	-- row actions (lift/drop) never changed.
 	-- A host switch remounts the other host's blocks; forget what they were sent so they get the tree again.
 	local host_id=cx.hosts:current().id
-	if host_id ~= rendered_host then for pane in owned do last[pane]=nil; last_structure[pane]=nil end; apply_navigation(true) end
+	if host_id ~= rendered_host then for pane in owned do last[pane]=nil; last_structure[pane]=nil; ext.titles[pane]=nil end; apply_navigation(true) end
 	rendered_host=host_id
 	local force = tern.now() < force_until
 	-- Slot keys in tree order plus the fields that live outside the memoized cards: while
@@ -1468,6 +1538,18 @@ local function render(cx, infos, reveal_target, visible_only)
 	-- full tree diff in that block's own VM, and the next time its tab is shown the render that
 	-- focuses it pushes the current tree before it is seen.
 	if visible_only then for pane in owned do if pane ~= visible_sidebar then last[pane]=nil end end end
+	-- Titles travel as one cheap action, not with the tree: a background sidebar must be
+	-- named even though its tree is left stale on purpose.
+	local titles
+	for tab_id,pane in pending do
+		titles=titles or ext.title_map(data.projects)
+		local label=titles[tab_id] or "Switchboard"
+		if ext.titles[pane]~=label then
+			ext.titles[pane]=label
+			if is_canvas[pane] then pcall(cx.canvas.set,cx.canvas,pane,{title=label})
+			else pcall(function() cx.session:event(pane,{ev="action",act="switchboard.sidebar.title",value=label}) end) end
+		end
+	end
 end
 
 -- Tern drops plugin sheets on a style reload and on every plugin reload, and the native
@@ -1664,6 +1746,7 @@ end
 -- Repaints now. User actions use this: a deferred render waits behind the timer hook, which a budget
 -- pause holds, so the old highlight would stay on screen.
 local function present_now(cx)
+	terminal_scan.step = "present_now"
 	local t = tern.now()
 	local infos = all_infos(cx)
 	t = lap("present all_infos", t)
@@ -1695,13 +1778,14 @@ refresh = function(cx)
 	end)
 end
 
--- Skips the render when nothing it shows changed. The 2 s heartbeat still repaints time-based text.
+-- Skips the render when nothing it shows changed; after 10 s it repaints time-based text.
 local function render_background(cx, infos)
 	local key = screen_key(cx, infos)
 	local now = tern.now()
-	if key == rendered_key and now - rendered_at < 2000 then return end
+	if key == rendered_key and now - rendered_at < 10000 then return end
 	if key ~= rendered_key then tern.log.debug("switchboard: content changed, repainting") end
 	local from = tern.now()
+	terminal_scan.step = "background render"
 	local ok, err = pcall(render, cx, infos)
 	lap("background render", from)
 	if not ok then tern.log.warn("switchboard render failed: " .. tostring(err)); return end
@@ -1712,12 +1796,14 @@ end
 local function background_refresh(cx)
 	guarded(cx, function()
 		local from = tern.now()
+		terminal_scan.step = "structure_pass"
 		local passed = structure_pass(cx, false)
 		lap("structure_pass", from)
 		if not passed then return end
 		tern.timer(0, function(sampleCx)
 			if not sampleCx then return end
 			guarded(sampleCx, function()
+				terminal_scan.step = "background sample"
 				local t = tern.now()
 				prewarm_next(sampleCx)
 				t = lap("prewarm_next", t)
@@ -1762,18 +1848,27 @@ local function prewarm_agent_tab(cx,target)
 	discover(cx)
 	if pending[tab] then return end
 	place(cx,target,true)
-	render(cx,agent_infos(cx),target)
+	render(cx,agent_infos(cx,cx.session:panes()),target)
 end
 
 -- Read a shallow transcript index first, then only the actual task subtrees.
 -- A deep read from the start of a long transcript can exhaust its node budget
 -- before reaching current task calls, leaving an old set of children frozen.
+-- One 5000-node surface read allocates enough Lua to trip the timer budget; with many panes a
+-- due-time alone always has another pane ready, so all panes share one 5 s cooldown (the newest
+-- `subagent_read_at` is the last read, so no separate clock is kept).
 local function read_native_subagents(cx)
  local now=tern.now()
+ local latest=-math.huge
+ for _,record in activity do
+  local at=record.subagent_read_at
+  if at and at>latest then latest=at end
+ end
+ if now-latest < 5000 then return end
  local wall=os.time()*1000
  local pick,oldest
  for pane,record in activity do
-  local due=(record.subagent_read_at or -math.huge)+(if record.state=="working" or #(record.subagents or {})>0 then 3000 else 10000)
+  local due=(record.subagent_read_at or -math.huge)+(if record.state=="working" or #(record.subagents or {})>0 then 15000 else 60000)
  if not record.synthetic and due<=now and (not pick or due<oldest) then pick,oldest=pane,due end
  end
  if not pick then return end
@@ -1990,8 +2085,10 @@ local function settings_menu(cx)
 		{label="Show subagent dropdown", detail="The disclosure under parent agent cards", toggle="subagents", default=true, current=sidebar_setting_on("subagents",true)},
 		{label="Show plugin shortcuts row", detail="The launcher row above the footer", toggle="launchers", default=true, current=sidebar_setting_on("launchers",true)},
 		{label="Show provider quotas", detail="The provider rings in the footer", toggle="quotas", default=true, current=sidebar_setting_on("quotas",true)},
+		{label="Show Switchboard header", detail="The logo row at the top; hide it to give agents another row", toggle="brand", default=true, current=sidebar_setting_on("brand",true)},
 		{label="Content padding", detail=tostring(math.max(0,math.min(12,math.floor(tonumber(sidebar_settings.padding) or 5))) ) .. " px around sections and cards", action="padding"},
 		{label="Vertical spacing", detail=({[0]="Tight",[1]="Snug",[2]="Comfortable",[3]="Roomy"})[math.max(0,math.min(3,math.floor(tonumber(sidebar_settings.spacing) or 2)))] .. " · rows, cards and section gaps", action="spacing"},
+		{label="Auto-close idle agent tabs", detail=ext.autoclose.describe(ext.autoclose.hours(sidebar_settings)) .. " without activity · they stay in Closed and Search", action="autoclose"},
 		{label="Keyboard shortcuts", detail="Open the shortcut helper", action="shortcuts"},
 		{label="Sidebar width", detail=tostring(math.floor(sidebar_share*100+0.5)) .. "% of window", action="width"},
 	}
@@ -2044,6 +2141,19 @@ local function settings_menu(cx)
 				elseif choice.value ~= nil then
 					set(choice.value)
 				end
+			end)
+		elseif item.action=="autoclose" then
+			local current=ext.autoclose.hours(sidebar_settings)
+			local choices={}
+			for _,choice in ext.autoclose.CHOICES do
+				table.insert(choices,{label=choice.label,detail=choice.detail,hours=choice.hours,current=choice.hours==current})
+			end
+			nextCx:pick({items=choices,placeholder="Auto-close idle agent tabs after"}):next(function(choice,_,after)
+				if not after or not choice or choice.hours==nil then return end
+				sidebar_settings.auto_close_hours=choice.hours
+				tern.kv.set("sidebar_settings",sidebar_settings)
+				after:toast("success","Auto-close: " .. ext.autoclose.describe(choice.hours))
+				refresh(after)
 			end)
 		end
 	end)
@@ -2290,8 +2400,8 @@ tern.command({id="new-chat-tab", title="Switchboard: new chat in a new tab", run
 		local tab=nextCx.layout:new_tab({cwd=path,command=omp_cmd(host)},{focus=true})
 		if not tab then nextCx:toast("error","Could not open a chat tab"); return end
 		-- The tab reaches the layout on the next frame; ordering it immediately is a no-op.
-		order_timer=tern.timer(100,function(later)
-			order_timer=nil
+		ext.order_timer=tern.timer(100,function(later)
+			ext.order_timer=nil
 			if later then pcall(function() later.layout:order_tab(tab,1) end) end
 		end)
 	end
@@ -2327,6 +2437,287 @@ tern.command({id="local-host", title="Switchboard: local host", run=function(cx)
 		end
 	end
 end})
+-- Reopens an omp session (`entry` = {session,cwd,name,host display name}) in a new tab of the workspace that owns its folder.
+function ext.resume_session(cx,entry)
+	local resume=entry.session
+	if type(resume)~="string" or not string.match(resume,"^[%w%-]+$") then cx:toast("error","Invalid session id"); return end
+	local host
+	for _,item in cx.hosts:list() do if item.name==entry.host then host=item; break end end
+	if not use_host(cx,host) then return end
+	-- A remote tab runs its command through that host's shell, so it resolves `omp` itself.
+	-- Open it in the workspace that owns the folder, not wherever focus happens to be.
+	local owner=workspace_for_path(cx,entry.cwd)
+	local created=false
+	if not owner and type(entry.cwd)=="string" and entry.cwd~="" and tern.fs.exists(entry.cwd) then
+		local name=string.match(entry.cwd,"([^/]+)/*$")
+		local ok,session=pcall(function() return launchers.session_id(cx.sessions:create({name=name,cwd=entry.cwd})) end)
+		if ok and session then owner=session;created=true end
+	end
+	local launch={cwd=entry.cwd,command=string.format("%q --resume %s",omp_cmd(host),resume)}
+	if created or (owner and owner~=cx.sessions:current().id) then
+		-- A session switch applies on the next frame; a tab opened in the same callback lands in the old workspace.
+		pcall(cx.sessions.switch,cx.sessions,owner)
+		tern.timer(0,function(nextCx)
+			if not nextCx then return end
+			if not nextCx.layout:new_tab(launch,{focus=true}) then nextCx:toast("error","Could not resume " .. (entry.name or resume)) end
+			refresh(nextCx)
+		end)
+		return
+	end
+	local tab=cx.layout:new_tab(launch,{focus=true})
+	if not tab then cx:toast("error","Could not resume " .. (entry.name or resume)); return end
+	refresh(cx)
+end
+
+-- OMP keeps one folder per project under its sessions root, which any pane's session file reveals.
+function ext.sessions_root()
+	for _,mapping in pane_sessions do
+		local root=type(mapping.file)=="string" and string.match(mapping.file,"^(.*)/[^/]+/[^/]+%.jsonl$")
+		if root and root~="" then return root end
+	end
+	return (tern.getenv("HOME") or "") .. "/.omp/agent/sessions"
+end
+
+-- One entry per OMP session file ({dir,title,cwd,id,updated}), read from each file's first 2 KB: project folders,
+-- titles and ids are searchable without touching transcripts. A click handler gets 50 ms, so the index is built
+-- by a background timer in short slices (about 15 ms each) and search only reads what is cached.
+ext.meta={}
+-- The newest-first session list the browse picker shows, built once per index change in a tick of its own:
+-- sorting and labelling hundreds of sessions inside the click handler would break its 50 ms budget.
+function ext.build_browse()
+	local all,count={},0
+	for path in ext.meta do all[path]=1; count+=1 end
+	local items=ext.search.disk_items({all},ext.meta,{},200)
+	for _,item in items do
+		local folder=string.match(item.cwd or "","([^/]+)/*$")
+		if folder and not string.find(string.lower(item.label),string.lower(folder),1,true) then item.label=item.label .. "  ·  " .. folder end
+		item.labeled=true
+	end
+	ext.browse,ext.browse_count=items,count
+end
+function ext.index_tick(cx)
+	local from=tern.now()
+	local delay=150
+	if ext.browse_due then
+		ext.browse_due=false
+		ext.build_browse()
+		ext.index_clock=tern.timer(120000,ext.index_tick)
+		return
+	end
+	local scan=ext.scan
+	if not scan then
+		local root=ext.sessions_root()
+		local ok,dirs=pcall(tern.fs.list,root)
+		if ok then
+			scan={root=root,dirs=dirs,next_dir=1,queue={},seen={}}
+			ext.scan=scan
+		else
+			delay=120000
+		end
+	end
+	if scan then
+		while tern.now()-from<15 do
+			local path=table.remove(scan.queue)
+			if path then
+				local read_ok,text=pcall(tern.fs.read,path,2048)
+				local header=if read_ok then ext.search.session_header(text,tern.json.decode) else {}
+				local info=ext.search.path_info(path)
+				header.id=header.id or info.id
+				header.updated=header.updated or info.started
+				header.dir=string.match(path,"([^/]+)/[^/]+$")
+				ext.meta[path]=header
+			elseif scan.next_dir<=#scan.dirs then
+				local dir=scan.dirs[scan.next_dir]
+				scan.next_dir+=1
+				if string.sub(dir,1,1)~="." then
+					local files_ok,files=pcall(tern.fs.list,scan.root .. "/" .. dir)
+					for _,file in (if files_ok then files else {}) do
+						local full=scan.root .. "/" .. dir .. "/" .. file
+						if string.sub(file,-6)==".jsonl" and string.sub(file,1,1)~="." and not ext.meta[full] then table.insert(scan.queue,full) end
+					end
+				end
+			else
+				-- Finished: rebuild the browse list if anything changed, and look for new sessions again in two minutes.
+				ext.scan=nil
+				delay=120000
+				local count=0
+				for _ in ext.meta do count+=1 end
+				if count~=ext.browse_count then ext.browse_due=true; delay=100 end
+				break
+			end
+		end
+	end
+	ext.index_clock=tern.timer(delay,ext.index_tick)
+end
+ext.index_clock=tern.timer(3000,ext.index_tick)
+
+
+-- Workspaces and sessions, tiered: open (working or waiting), idle (live idle, closed, pinned), then every
+-- other OMP session on disk. `counts` are per-term transcript hit counts, or nil to skip the disk tier.
+function ext.show_search_results(cx,query,counts,mode)
+	local agents={}
+	for _,agent in visible_agents do
+		local mapping=pane_sessions[tostring(agent.pane)]
+		table.insert(agents,{pane=agent.pane,name=agent.name,project=agent.project,cwd=agent.cwd,model=agent.model,state=agent.state,
+			host=agent.host,synthetic=agent.synthetic,pinned=agent.pinned,
+			session=if mapping and mapping.session and (mapping.cwd or "")==(agent.cwd or "") then mapping.session else nil})
+	end
+	local projects={}
+	if mode=="workspaces" then
+		local first_pane={}
+		for _,pane in cx.session:panes() do
+			if not owned[pane.pane] and pane.tab~=nil and not first_pane[pane.tab] then first_pane[pane.tab]=pane.pane end
+		end
+		local tab_rows={}
+		for _,tab in cx.session:tabs() do tab_rows[tab.id]=tab end
+		for _,session in cx.session:sessions() do
+			local tabs={}
+			for _,id in session.tabs do
+				local tab=tab_rows[id]
+				if tab and first_pane[id] then table.insert(tabs,{id=id,name=tab.name or tab.title,pane=focused_by_tab[id] or first_pane[id]}) end
+			end
+			table.insert(projects,{id=session.id,name=session.name,current=session.current==true,tabs=tabs,host=host_of(cx,"sessions",session.id)})
+		end
+	end
+	local history=agent_history
+	local disk,hits={},nil
+	if mode~="workspaces" then
+		local exclude={}
+		for _,agent in agents do if agent.session then exclude[agent.session]=true end end
+		for _,entry in history do if entry.session then exclude[entry.session]=true end end
+		local meta=ext.meta
+		local terms=ext.search.terms(query)
+		if not counts or #terms==0 then
+			-- Browse: the prebuilt newest-first list, minus sessions already shown as agents.
+			if not ext.browse then cx:toast("info","Still indexing sessions…","They will appear in a moment.") end
+			for _,item in (ext.browse or {}) do
+				if not (item.session and exclude[item.session]) then table.insert(disk,item) end
+			end
+		else
+			-- Titles, folders and ids count as hits next to transcript text, so a project name finds its sessions.
+			for index,term in terms do
+				counts[index]=counts[index] or {}
+				for path,header in meta do
+					local haystack=string.lower((header.title or "") .. "\n" .. (header.cwd or "") .. "\n" .. header.dir .. "\n" .. (header.id or ""))
+					if string.find(haystack,term,1,true) then counts[index][path]=(counts[index][path] or 0)+30 end
+				end
+			end
+			hits=ext.search.disk_hits(counts)
+			disk=ext.search.disk_items(counts,meta,exclude,40)
+		end
+	end
+	local locals={}
+	for _,item in ext.search.local_items(query,{agents=agents,closed=agent_history_mod.closed(history),pinned=agent_history_mod.pinned(history),projects=projects,content_hits=hits}) do
+		if (item.tier=="workspace")==(mode=="workspaces") then table.insert(locals,item) end
+	end
+	local items=ext.search.pick_items(locals,disk)
+	-- The picker filters on labels only, so the project folder rides in the label.
+	for _,item in items do
+		local folder=string.match(item.cwd or "","([^/]+)/*$")
+		if item.kind~="workspace" and not item.labeled and folder and not string.find(string.lower(item.label),string.lower(folder),1,true) then
+			item.label=item.label .. "  ·  " .. folder
+		end
+	end
+	if mode~="workspaces" and query=="" then
+		table.insert(items,1,{label="Search inside session transcripts…",detail="Full-text search of every OMP session",group="Search",icon="search",kind="content"})
+	end
+	if #items==0 then cx:toast("info",if mode=="workspaces" then "No workspaces match" else "No agents or sessions match",query); return end
+	local local_host
+	for _,host in cx.hosts:list() do if host.kind=="local" then local_host=host.name; break end end
+	local placeholder=if mode=="workspaces" then "Search workspaces" elseif query=="" then "Agent tabs and sessions" else "Results for " .. query
+	cx:pick({items=items,placeholder=placeholder,icon="search",action="open"}):next(function(item,err,nextCx)
+		if err or not item or not nextCx then return end
+		-- Show the target in the sidebar first: its workspace unfolds, then navigate focuses the tab and highlights its card.
+		local function reveal(pane,workspace,bump)
+			if not workspace then
+				local tab=nextCx.session:tab_of(pane)
+				for _,row in nextCx.session:tabs() do if row.id==tab then workspace=row.session; break end end
+			end
+			if workspace and workspace_expanded[tostring(workspace)]~=true then
+				workspace_expanded[tostring(workspace)]=true
+				tern.kv.set("workspace_expanded",workspace_expanded)
+			end
+			-- Plugin UI cannot be scrolled, so the card is lifted to the top of its state group instead.
+			if bump then
+				recency.next+=1
+				recency.panes[string.format("%.0f",pane)]=recency.next
+				if activity[pane] then activity[pane].recent_order=recency.next end
+				tern.kv.set("agent_recency",recency)
+			end
+			navigate(nextCx,pane)
+		end
+		-- A session already open in some tab is focused, never opened twice.
+		local function open_pane(session)
+			for key,mapping in pane_sessions do
+				local pane=tonumber(key)
+				if mapping.session==session and pane and not owned[pane] and nextCx.session:pane(pane) then return pane end
+			end
+			return nil
+		end
+		if item.kind=="content" then ext.search_contents(nextCx)
+		elseif item.kind=="workspace" then
+			if item.pane then reveal(item.pane,item.project_id)
+			elseif use_host(nextCx,host_of(nextCx,"sessions",item.project_id)) then
+				pcall(nextCx.sessions.switch,nextCx.sessions,item.project_id)
+				selected_workspace=item.project_id
+				workspace_expanded[tostring(item.project_id)]=true
+				tern.kv.set("workspace_expanded",workspace_expanded)
+				refresh(nextCx)
+			end
+		elseif item.kind=="agent" then reveal(item.pane,nil,true)
+		elseif item.session then
+			local live=open_pane(item.session)
+			if live then reveal(live,nil,true)
+			else ext.resume_session(nextCx,{session=item.session,cwd=item.cwd,name=item.name or item.label,host=if item.kind=="disk" then local_host else item.host}) end
+		else
+			nextCx:toast("info","This agent cannot be reopened","Only OMP sessions have a transcript to resume.")
+		end
+	end)
+end
+
+-- Agents and workspaces: a picker filled up front, so Tern's own per-keystroke filtering is the live search.
+function ext.open_search(cx,mode)
+	ext.show_search_results(cx,"",nil,mode)
+end
+
+-- Full-text search of transcripts: prompts for a query, counts hits per term with ripgrep (grep as fallback).
+function ext.search_contents(cx)
+	local mode="agents"
+	cx:prompt({placeholder="Search inside sessions (words are ANDed)",icon="search",action="search"}):next(function(query,err,nextCx)
+		if err or type(query)~="string" or not nextCx then return end
+		query=string.gsub(string.gsub(query,"^%s+",""),"%s+$","")
+		local terms=ext.search.terms(query)
+		local root=ext.sessions_root()
+		if #terms==0 or not tern.fs.exists(root) then ext.show_search_results(nextCx,query,nil,mode); return end
+		nextCx:toast("info","Searching sessions…",query)
+		local counts,pending,failed={},#terms,false
+		local function settle(index,stdout,later)
+			counts[index]=ext.search.parse_counts(stdout or "",root)
+			pending-=1
+			if pending>0 then return end
+			if failed then (later or nextCx):toast("info","Session search is limited","Install ripgrep (rg) for faster, complete transcript search.") end
+			ext.show_search_results(later or nextCx,query,counts,mode)
+		end
+		for index,term in terms do
+			local function run(bin,fallback)
+				local ok=pcall(tern.process.run,ext.search.count_argv(bin,term,root),{timeout_ms=30000},function(result,later)
+					if result.status>1 or result.timed_out then tern.log.warn("switchboard: session search exit " .. tostring(result.status) .. " " .. string.sub(result.stderr or "",1,200)) end
+					if result.status>1 and result.stdout=="" and fallback then failed=true; run(fallback,nil); return end
+					settle(index,result.stdout,later)
+				end)
+				if not ok then
+					if fallback then failed=true; run(fallback,nil) else settle(index,"",nil) end
+				end
+			end
+			run(executables.rg_bin(),"/usr/bin/grep")
+		end
+	end)
+end
+
+tern.command({id="search",title="Switchboard: search agent tabs and sessions",run=function(cx) ext.open_search(cx,"agents") end})
+tern.command({id="search-workspaces",title="Switchboard: search workspaces",run=function(cx) ext.open_search(cx,"workspaces") end})
+tern.command({id="search-contents",title="Switchboard: search inside session transcripts",run=function(cx) ext.search_contents(cx) end})
+
 tern.command({id="next-agent",title="Switchboard: next agent",run=function(cx)navigate(cx,keyboard.next(visible_agents,cx.session:focused()))end})
 tern.command({id="previous-agent",title="Switchboard: previous agent",run=function(cx)navigate(cx,keyboard.previous(visible_agents,cx.session:focused()))end})
 tern.command({id="shortcuts",title="Switchboard: keyboard shortcuts",run=shortcut_guide})
@@ -2490,32 +2881,7 @@ local function sidebar_action(ev, cx)
 		local entry
 		for _,item in agent_history do if item.session==resume then entry=item; break end end
 		if not entry then cx:toast("info","Session is no longer in history"); return true end
-		local host
-		for _,item in cx.hosts:list() do if item.name==entry.host then host=item; break end end
-		if not use_host(cx,host) then return true end
-		-- A remote tab runs its command through that host's shell, so it resolves `omp` itself.
-		-- Open it in the workspace that owns the folder, not wherever focus happens to be.
-		local owner=workspace_for_path(cx,entry.cwd)
-		local created=false
-		if not owner and type(entry.cwd)=="string" and entry.cwd~="" and tern.fs.exists(entry.cwd) then
-			local name=string.match(entry.cwd,"([^/]+)/*$")
-			local ok,session=pcall(function() return launchers.session_id(cx.sessions:create({name=name,cwd=entry.cwd})) end)
-			if ok and session then owner=session;created=true end
-		end
-		local launch={cwd=entry.cwd,command=string.format("%q --resume %s",omp_cmd(host),resume)}
-		if created or (owner and owner~=cx.sessions:current().id) then
-			-- A session switch applies on the next frame; a tab opened in the same callback lands in the old workspace.
-			pcall(cx.sessions.switch,cx.sessions,owner)
-			tern.timer(0,function(nextCx)
-				if not nextCx then return end
-				if not nextCx.layout:new_tab(launch,{focus=true}) then nextCx:toast("error","Could not resume " .. (entry.name or resume)) end
-				refresh(nextCx)
-			end)
-			return true
-		end
-		local tab=cx.layout:new_tab(launch,{focus=true})
-		if not tab then cx:toast("error","Could not resume " .. (entry.name or resume)); return true end
-		refresh(cx)
+		ext.resume_session(cx,entry)
 		return true
 	end
 	local pin_pane=string.match(ev.act,"^pin%-agent:(.+)$")
@@ -2804,6 +3170,8 @@ local function sidebar_action(ev, cx)
 		return true
 	end
 	if ev.act == "settings" then settings_menu(cx); return true end
+	if ev.act == "search-agents" then ext.open_search(cx,"agents"); return true end
+	if ev.act == "search-workspaces" then ext.open_search(cx,"workspaces"); return true end
 	if ev.act == "sidebar-width" then sidebar_width_menu(cx); return true end
 	if ev.act == "switch-host" then
 		local items = {}
@@ -3049,8 +3417,9 @@ for _, event in {"focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 		end
 
 		if event == "pane_closed" then
-			local agent_tab=known_agent_tabs[ev.pane]
+			local agent_tab=if ext.closing[ev.pane] then nil else known_agent_tabs[ev.pane]
 			known_agent_tabs[ev.pane]=nil
+			ext.closing[ev.pane]=nil
 			if agent_tab and (enabled or close_check~=nil) then
 				closed_tabs_to_check[agent_tab]=true
 				if jump_clock then jump_clock:cancel() end
@@ -3106,21 +3475,75 @@ for _, event in {"focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 		if clock then refresh_due = true end
 	end)
 end
--- Events only mark a refresh pending; a 2 s heartbeat covers changes no event announces.
+-- Events only mark a refresh pending. A dirty window refreshes at most every 2 s; an unchanged one
+-- repaints on the slow heartbeat, which is all time-based text and cross-window sync need.
 local function refresh_if_due(cx)
-	if not refresh_due and tern.now()-refresh_at<2000 then return end
-	refresh_due, refresh_at = false, tern.now()
+	local now = tern.now()
+	if not refresh_due then
+		if now-refresh_at<10000 then return end
+	elseif now-refresh_at<2000 then return end
+	refresh_due, refresh_at = false, now
 	background_refresh(cx)
 end
--- A paused timer hook skips every poll. On resume the next poll refreshes once, so the sidebar catches up.
+-- A paused timer hook skips every poll. On resume the next poll refreshes once, so the sidebar catches
+-- up; setting refresh_at spreads that catch-up over the normal 2 s dirty gate instead of stacking every
+-- timer at once, which used to trip the budget again.
 tern.on("budget", function(ev)
 	if ev.hook ~= "timer" then return end
 	timer_paused = ev.state == "paused"
-	if ev.state == "resumed" then refresh_due = true end
+	-- The tripping callback dies before its own lap logs; name the step it was in.
+	if ev.state == "paused" then tern.log.warn("switchboard: timer budget trip in " .. tostring(terminal_scan.step)) end
+	if ev.state == "resumed" then refresh_at = tern.now(); refresh_due = true end
 end)
+
+-- Closes agent tabs that have sat idle past the user's limit. The tab is closed the way close_last_pane does it,
+-- without moving focus; its agent stays in Closed (and Search) to resume. Runs at most once a minute.
+function ext.tick(cx)
+	local now=tern.now()
+	if now-ext.at<60000 then return end
+	ext.at=now
+	local wall=os.time()*1000
+	local focus=cx.session:focused()
+	local focus_tab=focus and cx.session:tab_of(focus)
+	local content_panes={}
+	for _,pane in cx.session:panes() do
+		if not owned[pane.pane] and pane.tab~=nil then content_panes[pane.tab]=(content_panes[pane.tab] or 0)+1 end
+	end
+	local agents={}
+	for _,agent in visible_agents do
+		local mapping=pane_sessions[tostring(agent.pane)]
+		local key=if mapping and mapping.session and (mapping.cwd or "")==(agent.cwd or "") then mapping.session else "pane:" .. string.format("%.0f",agent.pane)
+		local tab=cx.session:tab_of(agent.pane)
+		-- Only a tab holding this one agent plus its sidebar closes safely; remote hosts and overlays are left alone.
+		local safe=tab~=nil and tab~=focus_tab and content_panes[tab]==1 and pending[tab]~=nil
+			and not (agent.host and agent.host.kind~="local") and not launchers.is_overlay(cx,agent.pane)
+		table.insert(agents,{key=key,pane=agent.pane,state=agent.state,pinned=agent.pinned==true,synthetic=agent.synthetic==true,protected=not safe})
+	end
+	if ext.autoclose.observe(ext.last_active,agents,focus,wall) then tern.kv.set("agent_last_active",ext.last_active) end
+	local closed=0
+	for _,pane in ext.autoclose.due(ext.last_active,agents,wall,ext.autoclose.hours(sidebar_settings)) do
+		local tab=cx.session:tab_of(pane)
+		local sidebar=tab and pending[tab]
+		if sidebar then
+			ext.closing[pane]=true
+			closing_empty_tabs[tab]=true
+			changing=true
+			pcall(cx.layout.close,cx.layout,pane)
+			pcall(cx.layout.close,cx.layout,sidebar)
+			changing=false
+			closed+=1
+		end
+	end
+	if closed>0 then
+		refresh_due=true
+		cx:toast("info","Closed " .. tostring(closed) .. " idle agent tab" .. (if closed==1 then "" else "s"),
+			"Idle for " .. ext.autoclose.describe(ext.autoclose.hours(sidebar_settings)) .. " · reopen from Closed or Search")
+	end
+end
 
 local function poll(cx)
  clock = tern.timer(1500, poll)
+ terminal_scan.step = "poll"
  local t = tern.now()
  -- Re-assert the layout sheet occasionally, not every tick: a style write on an unchanged
  -- sheet recalculates the whole window.
@@ -3148,8 +3571,11 @@ local function poll(cx)
 		t = lap("poll refresh", t)
 		read_usage(cx)
 		t = lap("read_usage", t)
+		ext.tick(cx)
+		t = lap("auto_close", t)
 		scan_terminals()
 		t = lap("scan_terminals", t)
+		terminal_scan.step = "read_native_subagents"
 		read_native_subagents(cx)
 		lap("read_native_subagents", t)
 	end
@@ -3157,11 +3583,15 @@ end
 local function activity_gap()
 	for _, record in activity do
 		if record.read_at == -math.huge then return 300 end
+		-- A working or waiting agent still refreshes every few seconds; an idle board polls slower.
+		-- Each transcript read becomes a big Lua table, so this rate also bounds the GC pressure.
+		if record.state == "working" or record.state == "waiting_input" then return 3000 end
 	end
-	return 1500
+	return 5000
 end
 local function poll_activity(cx)
 	if cx and enabled then
+		terminal_scan.step = "poll_activity"
 		local t=tern.now()
 		local infos=all_infos(cx)
 		t=lap("activity all_infos",t)
@@ -3173,12 +3603,15 @@ local function poll_activity(cx)
 		tern.timer(0, function(readCx)
 			if not readCx then return end
 			local from=tern.now()
+			terminal_scan.step = "transcript sample"
 			sample(readCx, infos, true)
 			lap("transcript sample",from)
 			-- First sight has no snapshot yet: its extra read gets a tick of its own.
 			for _, record in activity do
 				if record.read_at == -math.huge then
-					tern.timer(0, function(nextCx) if nextCx then sample(nextCx, infos, true) end end)
+					tern.timer(0, function(nextCx)
+						if nextCx then terminal_scan.step = "first transcript sample"; sample(nextCx, infos, true) end
+					end)
 					break
 				end
 			end

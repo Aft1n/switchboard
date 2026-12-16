@@ -5,6 +5,7 @@ local UPDATE_ACTION = "switchboard.sidebar.update"
 local PATCH_ACTION = "switchboard.sidebar.patch"
 local SELECT_ACTION = "switchboard.sidebar.select"
 local EXPANDED_KEY = "subagents_expanded"
+local TITLE_ACTION = "switchboard.sidebar.title"
 
 local function send_to_window(cx, route, value)
 	local encoded = tern.base64.encode(tern.json.encode(value), { url = true })
@@ -31,7 +32,10 @@ local spec = {
 		return { tree = tree }
 	end,
 
-	title = function(): string
+	title = function(state): string
+		if type(state) == "table" and type(state.title) == "string" and state.title ~= "" then
+			return state.title
+		end
 		return "Switchboard"
 	end,
 
@@ -47,6 +51,13 @@ local spec = {
 	end,
 
 	event = function(state, ev: UiEvent, cx: BlockCx)
+		if ev.ev == "action" and ev.act == TITLE_ACTION then
+			-- The window names this pane after the workspace it sits in (mobile Panes, tab labels).
+			if type(ev.value) == "string" and ev.value ~= "" then
+				state.title = ev.value
+			end
+			return
+		end
 		if ev.ev == "action" and ev.act == SELECT_ACTION then
 			-- The window's authoritative selection after a click: keep the block in step even
 			-- when Tern focused a different pane than the one clicked.

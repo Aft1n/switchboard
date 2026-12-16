@@ -2,6 +2,8 @@
 local h = require("./harness")
 require("./subagents_spec")
 require("../agent_history_spec")
+require("../autoclose_spec")
+require("../search_spec")
 require("../agent_sessions_spec")
 require("../agent_state_spec")
 require("../arc_spec")

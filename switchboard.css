@@ -22,6 +22,7 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 }
 .switchboard button { cursor: pointer; font-family: inherit; font-size: inherit; color: inherit; border: 0; box-shadow: none; }
 .cp-brand { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 2px 4px; min-height: var(--sb-brand-h,21px); padding: 0 2px 1px var(--sb-brand-left,6px); }
+.switchboard .cp-brand.cp-brand-hidden { display:none; }
 .cp-brand-spacer { flex: 1 1 0; min-width: 0; }
 .switchboard.cp-windowed .cp-brand { justify-content: flex-end; }
 .switchboard.cp-windowed .cp-brand-spacer { display: none; }
@@ -33,6 +34,8 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 .switchboard .cp-heading .cp-host-chevron { flex:0 0 9px; line-height:0; align-items:center; justify-content:center; }
 .switchboard .cp-heading .cp-host-chevron .sf-icon { width:9px; height:9px; display:flex; align-items:center; justify-content:center; }
 .cp-tool { width: 22px; height: 22px; border-radius: 5px; background: transparent; color: var(--t3); font-size: 16px; }
+.switchboard .cp-search { display:flex; align-items:center; justify-content:center; width:20px; height:20px; padding:0; font-size:14px; }
+.switchboard .cp-search:hover { color:var(--t1); background:color-mix(in srgb,var(--ink) 8%,transparent); }
 .cp-heading { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; padding: var(--sb-h-pt,1px) var(--sb-pad-x,2px) var(--sb-h-pb,3px) calc(var(--sb-pad-x,2px) + 4px); color: var(--t3); font-size: 10px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
 .cp-heading-tools { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
 .cp-heading-main { display:flex; align-items:center; gap:5px; min-width:0; }
@@ -70,7 +73,7 @@ html.lay-tiles .tn-pane:has(.switchboard) { --cp-corner:var(--tn-tile-r); }
 .switchboard .cp-pins-toggle .cp-pins-icon .sf-icon { width:13px; height:13px; }
 .switchboard .cp-pin-count { position:absolute; top:-3px; right:-4px; min-width:13px; height:13px; padding:0 3px; border-radius:7px; background:var(--accent); color:var(--panel,var(--card,Canvas)); font-size:9px; font-weight:700; line-height:13px; text-align:center; }
 /* The board overlays the list under the Agents heading; hover or click reveals it. */
-.switchboard .cp-pin-board { display:none; position:absolute; top:var(--sb-board-top,30px); left:4px; right:4px; z-index:2000; flex-direction:column; gap:6px; max-height:calc(100% - 34px); overflow-y:auto; padding:7px; border-radius:var(--r-panel,9px); background:var(--card,var(--raise,var(--panel))); border:1px solid var(--l2); box-shadow:0 8px 28px #0002; }
+.switchboard .cp-pin-board { display:none; position:absolute; top:var(--sb-board-top,30px); left:4px; right:4px; z-index:2000; flex-direction:column; gap:6px; max-height:calc(100% - 34px); overflow-y:auto; padding:var(--menu-pad,7px); border-radius:12px; background:var(--pop-glass,var(--panel)); -webkit-backdrop-filter:var(--pop-filter,none); backdrop-filter:var(--pop-filter,none); -stencil-rim:var(--rim); box-shadow:var(--pop-shadow,0 8px 28px #0002); -stencil-backdrop-sense:auto; }
 .switchboard .cp-pin-board.cp-pin-board-open,
 .switchboard .cp-agents-section:has(.cp-pins-toggle:hover) .cp-pin-board,
 .switchboard .cp-agents-section:has(.cp-pin-board:hover) .cp-pin-board,
@@ -380,7 +383,7 @@ html.csd .switchboard .cp-brand :is(button,a,input,select,[role="button"]) { -we
 .switchboard .cp-workspace-park-icon { display: flex; width: 13px; height: 13px; align-items: center; justify-content: center; }
 .switchboard .cp-workspace-park-icon .sf-icon { width: 12px; height: 12px; }
 .switchboard .cp-park-count { font-size: 9px; font-weight: 600; color: var(--t3); }
-.switchboard .cp-park-card { display: none; position: absolute; left: 8px; right: 8px; top: calc(var(--sb-row,22px) + 4px); max-height: calc(100% - 34px); overflow-y: auto; flex-direction: column; gap: 4px; padding: 7px; border-radius: var(--r-panel, 9px); background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(24px); border: 1px solid var(--l2); box-shadow: 0 8px 28px #0002; z-index: 2000; }
+.switchboard .cp-park-card { display: none; position: absolute; left: 8px; right: 8px; top: calc(var(--sb-row,22px) + 4px); max-height: calc(100% - 34px); overflow-y: auto; flex-direction: column; gap: 4px; padding: var(--menu-pad,7px); border-radius: 12px; background: var(--pop-glass,var(--panel)); -webkit-backdrop-filter: var(--pop-filter,none); backdrop-filter: var(--pop-filter,none); -stencil-rim: var(--rim); box-shadow: var(--pop-shadow,0 8px 28px #0002); -stencil-backdrop-sense: auto; z-index: 2000; }
 .switchboard .cp-park-open { display: flex; }
 .switchboard .cp-park-title { display: flex; justify-content: space-between; padding: 1px 5px 4px; color: var(--t4); font-size: 9px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
 .switchboard .cp-park-title-count { color: var(--t3); }

@@ -74,6 +74,14 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 			-- repeat the project name as a tab title when there is no work in it.
 			local empty = t.name == nil and count == 1 and not busy and #secondary == 0
 				and pane.at_prompt == true and pane.kind ~= "agent" and title == projects[t.session].name
+			if empty then
+				-- Fresh tabs all read "Empty"; the list keeps the first and drops the rest.
+				local dup = false
+				for _, row in projects[t.session].tabs do
+					if row.empty then dup = true break end
+				end
+				if dup then continue end
+			end
 			table.insert(projects[t.session].tabs, {
 				id=t.id, pane=pane.pane, empty=empty,
 				name=if empty then "Empty" else title,

@@ -18,6 +18,15 @@ state, progress and provider quota rings.
 - **Quiet notifications**: macOS alerts for finished or blocked agents, only while Tern is in the background.
 - **Keyboard first**: next/previous agent, jump to agent 1-9, new chat tab, toggle sidebar.
 
+## Search
+
+
+For full text, pick **Search inside session transcripts…** at the top (or `Switchboard: search inside session transcripts`), type words and press Enter. Words are ANDed; transcripts under `~/.omp/agent/sessions` are searched with `rg` (falling back to `grep`) and ranked by hit count, with titles, folders and ids counted as hits too. Choosing an agent focuses it, a workspace switches to it, and a session on disk resumes with `omp --resume`. Transcript search covers the local host only.
+
+## Auto-close
+
+Agent tabs that stay idle past the limit are closed in the background (default 3 days; Settings → Auto-close idle agent tabs: Off, 12 hours, 1 day, 3 days, 1 week). Activity is when an agent last worked, waited for input, or was focused; it survives reloads. Pinned agents, the focused tab, tabs with other panes, remote agents and heuristic terminal harnesses are never closed. Closed sessions remain under Closed and in Search, so `omp --resume` brings them back.
+
 ## Anatomy
 
 <table>

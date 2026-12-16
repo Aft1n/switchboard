@@ -34,4 +34,8 @@ local function tern_bin(): string
 	return find("tern", "TERN_BIN", { "/.local/bin" }, { "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin" })
 end
 
-return { tern_bin = tern_bin, omp_bin = omp_bin }
+local function rg_bin(): string
+	return find("rg", "RG_BIN", { "/.cargo/bin", "/.local/bin" }, { "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin" })
+end
+
+return { tern_bin = tern_bin, omp_bin = omp_bin, rg_bin = rg_bin }

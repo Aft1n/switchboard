@@ -47,6 +47,36 @@ local function append_step(steps, step)
 	end
 end
 
+-- A transcript read carries hundreds of messages with dozens of tools each, but a card shows only the
+-- last three steps. Extracting every tool label (utf8 + span walk) burned 150-500 ms of Lua and tripped
+-- the timer budget, so tools are kept raw in a three-entry ring and only the survivors are labelled.
+local function step_of(tool)
+	local label = plain(tool.intent, MAX_LABEL_CHARS)
+	if label == "" then label = plain(tool.target, MAX_LABEL_CHARS) end
+	if label == "" then label = plain(tool.title, MAX_LABEL_CHARS) end
+	if label == "" then label = plain(tool.name, MAX_LABEL_CHARS) end
+	label = string.match(label, "[^\n]+") or ""
+	local stop = utf8.offset(label, MAX_LABEL_CHARS)
+	if stop then label = string.sub(label, 1, stop - 1) end
+	if label == "" then return nil end
+	local failed = tool.status == "error" or tool.status == "failed" or tool.tone == "error" or tool.tone == "bad"
+	local done = tool.status == "done" or tool.status == "success" or tool.status == "completed"
+	return {
+		label=label, key=if type(tool.key) == "string" then tool.key else nil,
+		tool=if type(tool.name) == "string" then tool.name else nil,
+		status=if failed then "failed" elseif done then "done" elseif tool.status == "running" then "running" else "unknown",
+	}
+end
+
+local function materialize(ring)
+	local steps = {}
+	for _, tool in ring do
+		local step = step_of(tool)
+		if step then append_step(steps, step) end
+	end
+	return steps
+end
+
 function M.scan(messages, previous, state)
 	local todo, prior_steps
 	local response=if type(previous)=="table" then previous.response else nil
@@ -66,9 +96,9 @@ function M.scan(messages, previous, state)
 			end
 		end
 	end
-	local steps = {}
+	local ring = {}
+	local recent_ring -- raw tools of the latest earlier turn that had any, shown by an idle card whose newest turn used no tools
 	local reset = false
-	local recent -- steps of the latest earlier turn that had any, shown by an idle card whose newest turn used no tools
 	if type(messages) == "table" then
 		for _, message in messages do
 			if type(message) == "table" then
@@ -76,11 +106,11 @@ function M.scan(messages, previous, state)
 					-- A todo list is session state: a mid-run steer must not wipe it. Only a
 					-- finished list is dropped when the next prompt starts new work.
 					if todo and todo.done >= todo.total then todo = nil end
-					if #steps > 0 then recent = steps end
+					if #ring > 0 then recent_ring = {ring[1], ring[2], ring[3]} end
 					-- A working agent also receives mid-run steers; those must not blank the
 					-- live steps. A prompt after idle still starts a fresh tool history.
 					if state ~= "working" then
-						steps, reset, response = {}, true, nil
+						ring, reset, response = {}, true, nil
 					end
 				end
 				if message.role == "assistant" and type(message.text)=="string" and message.text~="" then
@@ -98,21 +128,11 @@ function M.scan(messages, previous, state)
 									if count(d) and count(t) and t > 0 and d <= t then todo = {done=d,total=t} end
 								end
 							else
-								local label = plain(tool.intent, MAX_LABEL_CHARS)
-								if label == "" then label = plain(tool.target, MAX_LABEL_CHARS) end
-								if label == "" then label = plain(tool.title, MAX_LABEL_CHARS) end
-								if label == "" then label = plain(tool.name, MAX_LABEL_CHARS) end
-								label = string.match(label, "[^\n]+") or ""
-									local stop = utf8.offset(label,MAX_LABEL_CHARS)
-								if stop then label = string.sub(label,1,stop-1) end
-								if label ~= "" then
-									local failed = tool.status == "error" or tool.status == "failed" or tool.tone == "error" or tool.tone == "bad"
-									local done = tool.status == "done" or tool.status == "success" or tool.status == "completed"
-									append_step(steps, {
-										label=label, key=if type(tool.key) == "string" then tool.key else nil,
-										tool=if type(tool.name) == "string" then tool.name else nil,
-										status=if failed then "failed" elseif done then "done" elseif tool.status == "running" then "running" else "unknown",
-									})
+								local n = #ring
+								if n < MAX_STEPS then
+									ring[n + 1] = tool
+								else
+									ring[1], ring[2], ring[3] = ring[2], ring[3], tool
 								end
 							end
 						end
@@ -121,7 +141,10 @@ function M.scan(messages, previous, state)
 			end
 		end
 	end
+	local steps = materialize(ring)
 	if #steps == 0 and not reset then steps = prior_steps or {} end
+	-- Only an idle card with no steps in its newest turn shows the previous turn's steps.
+	local recent = if #steps == 0 and recent_ring then materialize(recent_ring) else nil
 	return {todo=todo,steps=steps,response=response,recent_steps=recent}
 end
 

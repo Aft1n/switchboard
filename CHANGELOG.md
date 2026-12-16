@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0
+
+- Sidebar panes are titled with their workspace name (mobile Panes and default tab labels) instead of the block title "Switchboard".
+- Search: two icons. The magnifier in Workspaces picks a workspace. The one in Agents opens a live-filtered picker of every agent tab and OMP session (open, idle, then all on disk, newest first) searchable by title, project folder and id as you type. "Search inside session transcripts…" adds full-text search (ripgrep, grep fallback) over every session, ranked by hits, with titles and folders counted too.
+- New setting: Show Switchboard header. Off hides the logo row (a ready Tern update keeps a bare row for its icon), freeing a row for agents.
+- Auto-close: agent tabs idle for 3 days (default) are closed automatically, without moving focus. Change it in Settings → Auto-close idle agent tabs: Off, 12 hours, 1 day, 3 days or 1 week. Only a tab holding a single idle local OMP agent closes; pinned, focused, working, waiting, remote and multi-pane tabs are kept. Closed agents stay in Closed and in Search.
+- Hosts: the chip names the VPS, with its round-trip time in the tooltip, and a row under Workspaces shows what the other hosts' agents are doing (click to switch). New setting "Workspaces from all hosts" (on) lists every host's workspaces under its name.
+- Hosts: agents on a connecting, stalled, reconnecting, unverified or failed host show "Unreachable" with the reason instead of a stale state; host toasts and the host picker name the reason.
+- Remote terminals: harnesses are also recognised from the banner on screen (Claude Code, Codex, Gemini CLI, Aider). The quota rings are labelled as this computer's accounts.
+- Phone: finger-sized rows and buttons; the sidebar title and VPS canvas titles follow the workspace name.
+- Workspaces list at most one empty tab (the focused one, else the first).
+- Fix: the sidebar no longer resizes by itself. A moved divider is read only while its tab is on screen (a hidden tab is measured in other cell sizes, which looked like a drag and was pushed to every tab) and only once two samples agree; one-cell jitter no longer re-resizes tabs on every visit. The minimum width is 12%.
+
 ## 0.1.16
 
 - Fix: shared-session sidebars no longer flip between windows. One window owns each canvas sidebar through a short lease (a local window always outranks a remote one, same-rank windows settle deterministically, and a lost owner is replaced after 15 s). The owner skips unchanged pushes and only heartbeats the lease.
@@ -7,12 +20,6 @@
 - Plugin reload still closes this host's stale block sidebars once, but adopts existing canvases instead of recreating them.
 - Fix: window dragging on Windows with Tern's own window controls (drag band above the panes and the sidebar header).
 
-- Hosts: the chip names the VPS, with its round-trip time in the tooltip, and a row under Workspaces shows what the other hosts' agents are doing (click to switch). New setting "Workspaces from all hosts" (on) lists every host's workspaces under its name.
-- Hosts: agents on a connecting, stalled, reconnecting, unverified or failed host show "Unreachable" with the reason instead of a stale state; host toasts and the host picker name the reason.
-- Remote terminals: harnesses are also recognised from the banner on screen (Claude Code, Codex, Gemini CLI, Aider). The quota rings are labelled as this computer's accounts.
-- Phone: finger-sized rows and buttons; the sidebar title and VPS canvas titles follow the workspace name.
-- Workspaces list at most one empty tab (the focused one, else the first).
-- Fix: the sidebar no longer resizes by itself. A moved divider is read only while its tab is on screen (a hidden tab is measured in other cell sizes, which looked like a drag and was pushed to every tab) and only once two samples agree; one-cell jitter no longer re-resizes tabs on every visit. The minimum width is 12%.
 ## 0.1.14
 
 - Compact sidebar layout: smaller brand and host controls, tighter workspace and tab rows, reduced footer padding, and a 5px default content padding.

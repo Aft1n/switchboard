@@ -804,13 +804,14 @@ eq(#pin_toggles,1)
 eq(pin_toggles[1].props.actions.click,"toggle-pins")
 eq(#class_nodes(pin_toggles[1],"cp-pin-count"),0)
 eq(pin_toggles[1].props.title,"Pinned agents · none yet")
--- Header order: pin, broom, bell; the count lives beside the title.
+-- Header order: search, pin, broom, bell; the count lives beside the title.
 local header_tools=class_nodes(unpinned_tree,"cp-agent-header-tools")[1]
-eq(#header_tools.children,3)
+eq(#header_tools.children,4)
 eq(#class_nodes(unpinned_tree,"cp-count")>=1,true)
-eq(has_class(header_tools.children[1],"cp-pins-toggle"),true)
-eq(has_class(header_tools.children[2],"cp-broom"),true)
-eq(has_class(header_tools.children[3],"cp-bell"),true)
+eq(has_class(header_tools.children[1],"cp-search"),true)
+eq(has_class(header_tools.children[2],"cp-pins-toggle"),true)
+eq(has_class(header_tools.children[3],"cp-broom"),true)
+eq(has_class(header_tools.children[4],"cp-bell"),true)
 -- The board is always in the DOM (hover reveals it) but not persistently open.
 eq(#class_nodes(unpinned_tree,"cp-pin-board"),1)
 eq(has_class(class_nodes(unpinned_tree,"cp-pin-board")[1],"cp-pin-board-open"),false)

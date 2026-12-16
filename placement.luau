@@ -36,7 +36,7 @@ function M.size(cx,tab,pane,want,side)
  local dir=if side=="right" then "left" else "right"
  local cells=(want-current)*180
  for _=1,8 do
-  if math.abs(want-current)<0.001 or math.abs(cells)<0.000001 then break end
+ if math.abs(want-current)<0.003 or math.abs(cells)<0.000001 then break end
   cx.layout:resize(pane,dir,cells)
   local nextShape=cx.session:layout(tab)
   local after=nextShape and M.share(nextShape.root,pane)
