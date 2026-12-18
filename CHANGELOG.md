@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0
+## 0.2.2
 
 - New: Settings → High contrast (outdoor). Keeps the dark design and theme hues, tuned for direct sunlight: solid backdrop instead of glass, brighter text and status colors, stronger tints with real borders, a bold accent frame on the selected tab and agent card, no opacity dimming, bolder provider rings. Off by default.
 
