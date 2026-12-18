@@ -531,3 +531,138 @@ html.tn-phone .switchboard .cp-heading .cp-host-kind { font-size:11px; }
 html.tn-phone .switchboard .cp-heading :is(.cp-workspace-add, .cp-search) { width:36px; height:36px; max-height:none; flex:0 0 36px; }
 html.tn-phone .switchboard .cp-host-other-name { font-size:13px; }
 html.tn-phone .switchboard .cp-host-other-note, html.tn-phone .switchboard .cp-host-divider { font-size:12px; }
+
+/* High contrast (Settings → High contrast, for direct sunlight). Same dark design and theme hues, tuned to
+   survive glare: an opaque backdrop (glass lets a bright desktop wash the text out), brighter text and status
+   colors, stronger tints with real borders, and no opacity dimming (closed and secondary text change color or
+   fill instead). The selection gets a bold accent frame and a heavy wash. */
+.switchboard.cp-hc {
+  --ink:#fff; --t1:#fff; --t2:#f1f4f9; --t3:#d4dae4; --t4:#b8c0cd;
+  --ok:#4be37a; --warn:#ffbe3d; --bad:#ff6b78;
+  --panel:#14171d; --card:#14171d; --pop-glass:#14171d; --bg-3:#14171d; --bg-4:#14171d; --pop-filter:none;
+  --pop-shadow:0 0 0 2px color-mix(in srgb,#fff 45%,transparent), 0 8px 24px #000a;
+  --hc-surface:#0d1015;
+  background:var(--hc-surface); font-weight:500;
+}
+.switchboard.cp-hc button:hover { background:color-mix(in srgb,var(--ink) 18%,transparent); }
+.switchboard.cp-hc button:focus-visible, .switchboard.cp-hc .sf-button:focus-visible { outline:3px solid var(--accent); outline-offset:-3px; }
+.switchboard.cp-hc .cp-heading { color:var(--t2); font-weight:700; }
+.switchboard.cp-hc .cp-count, .switchboard.cp-hc .cp-pin-board-count { color:var(--t3); font-weight:600; }
+.switchboard.cp-hc .cp-footer { border-top:2px solid color-mix(in srgb,var(--ink) 30%,transparent); }
+.switchboard.cp-hc .cp-label, .switchboard.cp-hc .cp-tab-title, .switchboard.cp-hc .cp-agent-project { font-weight:600; }
+.switchboard.cp-hc .cp-agent-model, .switchboard.cp-hc .cp-activity-label, .switchboard.cp-hc .cp-step { font-size:10.5px; }
+
+/* Never dim: every opacity recede becomes a flat color. */
+.switchboard.cp-hc .cp-agent .cp-agent-model, .switchboard.cp-hc .cp-agent .cp-step, .switchboard.cp-hc .cp-agent .cp-activity-label,
+.switchboard.cp-hc .cp-agent .cp-step-running, .switchboard.cp-hc .cp-step-icon, .switchboard.cp-hc .cp-harness,
+.switchboard.cp-hc .cp-subagent-bot, .switchboard.cp-hc .cp-subagent-toggle, .switchboard.cp-hc .cp-tab-empty-state,
+.switchboard.cp-hc .cp-subagent-muted, .switchboard.cp-hc .cp-pin-card-closed, .switchboard.cp-hc .cp-agent.cp-unreachable,
+.switchboard.cp-hc .cp-agent.cp-closed, .switchboard.cp-hc .cp-agent.cp-closed.cp-resumable:hover { opacity:1; }
+.switchboard.cp-hc .cp-agent-host-offline { opacity:.6; }
+.switchboard.cp-hc .cp-tab-empty-title { color:var(--t3); }
+.switchboard.cp-hc .cp-tab-empty-mark { border-color:var(--t3); }
+
+/* Workspace rows and tabs. */
+.switchboard.cp-hc .cp-project-icon, .switchboard.cp-hc .cp-workspace-chevron { color:var(--t2); }
+.switchboard.cp-hc .cp-current { background:color-mix(in srgb,var(--ink) 15%,transparent); box-shadow:inset 4px 0 0 var(--accent); font-weight:700; }
+.switchboard.cp-hc .cp-tab.cp-selected {
+  background:color-mix(in srgb,var(--accent) 30%,transparent); box-shadow:inset 0 0 0 2px var(--accent) !important; color:var(--t1); font-weight:700;
+}
+/* The pinned row overlaps other rows: it needs an opaque fill. */
+.switchboard.cp-hc .cp-projects > .cp-tab-row:has(.cp-selected) { background:color-mix(in srgb,var(--accent) 30%,var(--hc-surface)); box-shadow:0 0 0 2px var(--accent), 0 2px 8px #000a; }
+.switchboard.cp-hc .cp-tab-secondary { color:var(--t3); }
+.switchboard.cp-hc .cp-tab-row > .sf-button { background:var(--hc-surface); }
+.switchboard.cp-hc .cp-project-row.cp-picked .cp-project { background:color-mix(in srgb,var(--accent) 28%,transparent); box-shadow:inset 4px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
+.switchboard.cp-hc .cp-projects.cp-lift .cp-project-row.cp-drop-target:hover .cp-project { background:color-mix(in srgb,var(--accent) 26%,transparent); box-shadow:inset 0 0 0 2px var(--accent); }
+.switchboard.cp-hc .cp-projects.cp-lift .cp-project-row.cp-drop-target:hover .cp-project::before { height:4px; }
+.switchboard.cp-hc .cp-drop-hint { background:color-mix(in srgb,var(--accent) 35%,var(--hc-surface)); box-shadow:inset 0 0 0 1px var(--accent); }
+.switchboard.cp-hc .cp-workspace-grip, .switchboard.cp-hc .cp-workspace-park, .switchboard.cp-hc .cp-park-count { color:var(--t2); }
+.switchboard.cp-hc .cp-workspace-park:hover, .switchboard.cp-hc .cp-project-row.cp-current .cp-workspace-park { background:color-mix(in srgb,var(--ink) 18%,transparent); color:var(--t1); }
+
+/* Agent cards: outlined at rest, state edge, accent-framed wash when selected. */
+.switchboard.cp-hc .cp-agent { background:color-mix(in srgb,var(--ink) 9%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 26%,transparent); }
+.switchboard.cp-hc .cp-agent:hover { background:color-mix(in srgb,var(--ink) 16%,transparent); }
+.switchboard.cp-hc .cp-agent.cp-working { box-shadow:inset 4px 0 0 var(--ok), inset 0 0 0 1px color-mix(in srgb,var(--ink) 26%,transparent); }
+.switchboard.cp-hc .cp-agent.cp-waiting_input { background:color-mix(in srgb,var(--warn) 22%,transparent); box-shadow:inset 0 0 0 2px var(--warn); }
+.switchboard.cp-hc .cp-agent.cp-waiting_input:hover { background:color-mix(in srgb,var(--warn) 30%,transparent); }
+.switchboard.cp-hc .cp-agent.cp-closed { background:color-mix(in srgb,var(--ink) 4%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 20%,transparent); color:var(--t3); }
+.switchboard.cp-hc .cp-agent.cp-unreachable { background:color-mix(in srgb,var(--ink) 4%,transparent); }
+.switchboard.cp-hc .cp-agent.cp-agent-selected, .switchboard.cp-hc .cp-agent.cp-agent-selected:hover {
+  background:color-mix(in srgb,var(--accent) 26%,transparent) !important; box-shadow:inset 0 0 0 3px var(--accent) !important;
+}
+.switchboard.cp-hc .cp-state, .switchboard.cp-hc .cp-dot, .switchboard.cp-hc .cp-state-icon, .switchboard.cp-hc .cp-pin-state-icon { color:var(--t3); }
+.switchboard.cp-hc .cp-working .cp-dot, .switchboard.cp-hc .cp-working .cp-state-icon { color:var(--ok); }
+.switchboard.cp-hc .cp-waiting_input .cp-dot, .switchboard.cp-hc .cp-waiting_input .cp-state-icon { color:var(--warn); }
+.switchboard.cp-hc .cp-done .cp-state-icon { color:var(--accent); }
+.switchboard.cp-hc .cp-agent-bottom, .switchboard.cp-hc .cp-agent-model { color:var(--t3); }
+.switchboard.cp-hc .cp-progress-count { color:var(--t1); font-weight:600; }
+.switchboard.cp-hc [data-role='switchboard.progress'], .switchboard.cp-hc [data-role='switchboard.quota-meter'] { height:5px; min-height:5px; max-height:5px; }
+.switchboard.cp-hc [data-role='switchboard.progress'] .sf-mt-track, .switchboard.cp-hc [data-role='switchboard.quota-meter'] .sf-mt-track { height:5px; background:color-mix(in srgb,var(--ink) 28%,transparent); }
+.switchboard.cp-hc .cp-step-running { color:var(--t1); font-weight:600; }
+.switchboard.cp-hc .cp-agent-isolation { border-color:color-mix(in srgb,var(--ink) 55%,transparent); color:var(--t2); }
+.switchboard.cp-hc .cp-agent-isolation-co { color:var(--accent); border-color:var(--accent); }
+.switchboard.cp-hc .cp-activity-working { color:var(--ok); }
+.switchboard.cp-hc .cp-agent-live { background:color-mix(in srgb,var(--ok) 24%,transparent); box-shadow:inset 0 0 0 1px var(--ok); }
+.switchboard.cp-hc .cp-agent-live .cp-count { color:var(--t1); }
+.switchboard.cp-hc .cp-agent-row:hover [data-role='switchboard.agent-close'], .switchboard.cp-hc .cp-agent-row:hover [data-role='switchboard.agent-pin'],
+.switchboard.cp-hc .cp-agent-row:focus-within [data-role='switchboard.agent-close'], .switchboard.cp-hc .cp-agent-row:focus-within [data-role='switchboard.agent-pin'] { background:var(--hc-surface); color:var(--t1); box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--ink) 55%,transparent); }
+.switchboard.cp-hc [data-role='switchboard.agent-unpin'] { background:var(--hc-surface); opacity:1; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 55%,transparent); }
+.switchboard.cp-hc .cp-mini-leaf { border-color:color-mix(in srgb,var(--ink) 55%,transparent); }
+.switchboard.cp-hc .cp-mini-focused { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 40%,transparent); }
+
+/* Header and footer controls: brighter glyphs, visible hover well. */
+.switchboard.cp-hc .cp-tool, .switchboard.cp-hc .cp-search, .switchboard.cp-hc .cp-bell, .switchboard.cp-hc .cp-broom,
+.switchboard.cp-hc .cp-pins-toggle, .switchboard.cp-hc .cp-workspace-add, .switchboard.cp-hc .cp-launchers .sf-button,
+.switchboard.cp-hc .cp-launcher-grid-trigger, .switchboard.cp-hc .cp-footer-bottom > .sf-button, .switchboard.cp-hc .cp-agent-header-tools .sf-button { color:var(--t2); }
+.switchboard.cp-hc .cp-search:hover, .switchboard.cp-hc .cp-bell:hover, .switchboard.cp-hc .cp-broom:hover, .switchboard.cp-hc .cp-pins-toggle:hover,
+.switchboard.cp-hc .cp-pins-toggle.cp-pins-open, .switchboard.cp-hc .cp-heading .cp-workspace-add:hover, .switchboard.cp-hc .cp-launchers .sf-button:hover,
+.switchboard.cp-hc .cp-launcher-grid-trigger:hover, .switchboard.cp-hc .cp-quota:hover { background:color-mix(in srgb,var(--ink) 20%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 45%,transparent); color:var(--t1); }
+.switchboard.cp-hc .cp-bell-unread { color:var(--warn); }
+.switchboard.cp-hc .cp-launcher-divider { background:color-mix(in srgb,var(--ink) 40%,transparent); }
+.switchboard.cp-hc .cp-host, .switchboard.cp-hc .cp-heading .cp-host { background:color-mix(in srgb,var(--ink) 12%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 35%,transparent); color:var(--t1); }
+.switchboard.cp-hc .cp-host:hover, .switchboard.cp-hc .cp-host-other:hover { background:color-mix(in srgb,var(--ink) 20%,transparent); }
+.switchboard.cp-hc .cp-host-kind, .switchboard.cp-hc .cp-host-chevron, .switchboard.cp-hc .cp-host-other-note, .switchboard.cp-hc .cp-host-divider,
+.switchboard.cp-hc .cp-host-divider-name, .switchboard.cp-hc .cp-host-other { color:var(--t3); }
+.switchboard.cp-hc .cp-host-other-name { color:var(--t1); }
+.switchboard.cp-hc .cp-host-needs .cp-host-other-note { color:var(--warn); }
+.switchboard.cp-hc .cp-host-busy .cp-host-other-note { color:var(--ok); }
+.switchboard.cp-hc .cp-quota-low { background:color-mix(in srgb,var(--bad) 22%,transparent); }
+.switchboard.cp-hc .cp-ring-monogram, .switchboard.cp-hc .cp-quota-state { color:var(--t2); }
+/* Icons painted as data-URI backgrounds carry a baked-in dim grey stroke: lift them. */
+.switchboard.cp-hc .cp-broom-icon, .switchboard.cp-hc .cp-subagent-bot, .switchboard.cp-hc .cp-agent-host { filter:brightness(1.8); opacity:1; }
+
+/* Floating cards: solid surface with a visible frame, no glass. */
+.switchboard.cp-hc .cp-pin-board, .switchboard.cp-hc .cp-park-card { background:var(--pop-glass); box-shadow:var(--pop-shadow); }
+.switchboard.cp-hc .cp-launcher-card, .switchboard.cp-hc .cp-quota-popover, .switchboard.cp-hc .cp-restore-preview { background:var(--pop-glass); border:2px solid color-mix(in srgb,var(--ink) 45%,transparent); box-shadow:0 8px 24px #000a; }
+.switchboard.cp-hc .cp-pin-card { background:color-mix(in srgb,var(--ink) 9%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 28%,transparent); color:var(--t2); }
+.switchboard.cp-hc .cp-pin-card:hover { background:color-mix(in srgb,var(--ink) 16%,transparent); }
+.switchboard.cp-hc .cp-pin-card-closed { border:1px dashed color-mix(in srgb,var(--ink) 45%,transparent); background:color-mix(in srgb,var(--ink) 4%,transparent); box-shadow:none; }
+.switchboard.cp-hc .cp-pin-card-focused, .switchboard.cp-hc .cp-pin-card-focused:hover { background:color-mix(in srgb,var(--accent) 26%,transparent); box-shadow:inset 0 0 0 3px var(--accent); }
+.switchboard.cp-hc .cp-pin-dot, .switchboard.cp-hc .cp-pin-card-state { color:var(--t3); }
+.switchboard.cp-hc .cp-pin-board-head, .switchboard.cp-hc .cp-pin-board-empty, .switchboard.cp-hc .cp-empty { color:var(--t2); }
+.switchboard.cp-hc .cp-restore-tree { background:color-mix(in srgb,var(--accent) 22%,transparent); border:2px solid var(--accent); color:var(--t1); }
+.switchboard.cp-hc .cp-restore-tree:hover { background:color-mix(in srgb,var(--accent) 32%,transparent); }
+.switchboard.cp-hc .cp-restore-sub, .switchboard.cp-hc .cp-restore-meta, .switchboard.cp-hc .cp-restore-tab-meta, .switchboard.cp-hc .cp-restore-preview-head,
+.switchboard.cp-hc .cp-restore-preview-count, .switchboard.cp-hc .cp-restore-empty, .switchboard.cp-hc .cp-restore-row [data-role='switchboard.restore-discard'],
+.switchboard.cp-hc .cp-restore-tab, .switchboard.cp-hc .cp-restore-preview-title { color:var(--t3); }
+.switchboard.cp-hc .cp-park-row, .switchboard.cp-hc .cp-launcher-tile { background:color-mix(in srgb,var(--ink) 9%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 26%,transparent); color:var(--t2); }
+.switchboard.cp-hc .cp-park-row:hover, .switchboard.cp-hc .cp-launcher-tile:hover { background:color-mix(in srgb,var(--ink) 18%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 50%,transparent); color:var(--t1); }
+.switchboard.cp-hc .cp-park-icon { background:color-mix(in srgb,var(--ink) 14%,transparent); color:var(--t2); }
+.switchboard.cp-hc .cp-park-meta, .switchboard.cp-hc .cp-park-title, .switchboard.cp-hc .cp-park-title-count, .switchboard.cp-hc .cp-launcher-group-title,
+.switchboard.cp-hc .cp-launcher-tile-icon, .switchboard.cp-hc .cp-quota-source, .switchboard.cp-hc .cp-quota-note, .switchboard.cp-hc .cp-quota-reset,
+.switchboard.cp-hc .cp-quota-footnote, .switchboard.cp-hc .cp-quota-detail-head { color:var(--t3); }
+.switchboard.cp-hc .cp-quota-low .cp-quota-note, .switchboard.cp-hc .cp-popup-low .cp-quota-note, .switchboard.cp-hc .cp-quota-detail-low .cp-quota-percent { color:var(--bad); }
+.switchboard.cp-hc .cp-quota-footnote { border-top-color:color-mix(in srgb,var(--ink) 35%,transparent); }
+
+/* Subagents: framed chips, stronger state fills. */
+.switchboard.cp-hc .cp-subagents { border-left:2px solid color-mix(in srgb,var(--ink) 30%,transparent); }
+.switchboard.cp-hc .cp-subagent-card { background:color-mix(in srgb,var(--ink) 7%,transparent); border:1px solid color-mix(in srgb,var(--ink) 24%,transparent); }
+.switchboard.cp-hc .cp-subagent-card:hover { background:color-mix(in srgb,var(--ink) 15%,transparent); border-color:color-mix(in srgb,var(--ink) 45%,transparent); }
+.switchboard.cp-hc .cp-subagent-hub, .switchboard.cp-hc .cp-subagent-toggle, .switchboard.cp-hc .cp-subagent-name, .switchboard.cp-hc .cp-subagent-detail { color:var(--t2); }
+.switchboard.cp-hc .cp-subagent-hub:hover, .switchboard.cp-hc .cp-subagent-toggle:hover, .switchboard.cp-hc .cp-subagent-toggle:focus-visible { background:color-mix(in srgb,var(--ink) 18%,transparent); color:var(--t1); }
+.switchboard.cp-hc .cp-subagent-state { background:color-mix(in srgb,var(--ink) 14%,transparent); color:var(--t2); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 35%,transparent); }
+.switchboard.cp-hc .cp-subagent-state-working { background:color-mix(in srgb,var(--ok) 24%,transparent); color:var(--ok); box-shadow:inset 0 0 0 1px var(--ok); }
+.switchboard.cp-hc .cp-subagent-state-waiting_input { background:color-mix(in srgb,var(--warn) 24%,transparent); color:var(--warn); box-shadow:inset 0 0 0 1px var(--warn); }
+.switchboard.cp-hc .cp-subagent-state-done { background:color-mix(in srgb,var(--accent) 24%,transparent); color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.switchboard.cp-hc .cp-subagent-state-failed { background:color-mix(in srgb,var(--bad) 24%,transparent); color:var(--bad); box-shadow:inset 0 0 0 1px var(--bad); }
+.switchboard.cp-hc .cp-subagent-state-closed { color:var(--t3); }

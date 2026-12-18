@@ -143,7 +143,8 @@ function M.render(ui, data, focused, cache)
 	local spacing = math.max(0, math.min(3, math.floor(tonumber(settings.spacing) or 2)))
 	local top_pad = if data.fullscreen == true then 4 else 7
 	local brand_left = if data.fullscreen == true then 9 elseif data.os == "macos" then 63 else 9
-	local root_class = "switchboard" .. (if data.fullscreen == true then " cp-fullscreen" else " cp-windowed")
+	local high_contrast = settings.high_contrast == true
+	local root_class = "switchboard" .. (if data.fullscreen == true then " cp-fullscreen" else " cp-windowed") .. (if high_contrast then " cp-hc" else "")
 	local function el(tag, class, children, text, action)
 		return ui.el(tag, {class=if class == "switchboard" then root_class .. " cp-live-" .. (if data.sidebar_pane then string.format("%.0f",data.sidebar_pane) else "preview") else class, text=text, key=if action then string.gsub(action,":","-") else nil,
 			attrs=if action == "new-workspace" then {["aria-label"]="Create workspace", title="Create workspace"} elseif class == "switchboard" then {["data-switchboard-host"]=tostring(data.sidebar_host or "preview"),["data-switchboard-pane"]=tostring(data.sidebar_pane or "preview")} else nil,
@@ -711,14 +712,15 @@ function M.render(ui, data, focused, cache)
 		for _, q in limits do if not q.stale and q.remaining < 0.1 then low=true; break end end
 		-- The reset text is a minute countdown; only its change should rebuild the popover.
 		local reset_text = {}
-		local parts = {"quota", tostring(provider_index), provider, tostring(low)}
+		local parts = {"quota", tostring(provider_index), provider, tostring(low), tostring(high_contrast)}
 		for i, q in limits do
 			reset_text[i] = if q.stale then "Updating…" else (usage.reset_countdown(q.reset_at,data.quota_now) or "Reset time not reported")
 			parts[#parts + 1] = join(q.label, q.remaining, q.stale, q.reset_at, reset_text[i])
 		end
 		local cluster = cached(cache, "quota:" .. tostring(provider_index), table.concat(parts, SEP), function()
 			local segments = {}
-			local svg = arc.svg(limits)
+			-- Sunlight palette for the ring: the default fills and track are dim and vanish in glare.
+			local svg = arc.svg(limits, if high_contrast then {accent="#e8eef7",warn="#ffc23d",bad="#ff6b78",track="#c3ccd8"} else nil)
 			local uri = percent_encode(svg)
 			local style = '.switchboard .cp-quota-' .. provider_index .. ' .cp-ring { background-image:url("data:image/svg+xml,' .. uri .. '"); }'
 			local logo = PROVIDER_LOGOS[provider]

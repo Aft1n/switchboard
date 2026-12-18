@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- New: Settings → High contrast (outdoor). Keeps the dark design and theme hues, tuned for direct sunlight: solid backdrop instead of glass, brighter text and status colors, stronger tints with real borders, a bold accent frame on the selected tab and agent card, no opacity dimming, bolder provider rings. Off by default.
+
 ## 0.2.1
 
 - Fix: agent cards, hovers and the pinned-agents board were see-through on Tern 0.9.58, which no longer defines `--ink` or the popover surface tokens. Switchboard now defines them, so cards keep their tint and popovers are solid.

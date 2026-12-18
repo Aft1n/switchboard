@@ -122,6 +122,8 @@ quotas`) or by clicking the quota segment in the status bar.
 - Tern has no scroll API for plugin UI and each tab keeps its own scroller offset, so the focused workspace tab is pinned to the edge of the Workspaces scroller and always stays visible. The Agents list is not auto-scrolled: pick an agent and it moves up as it works.
 - Subagent disclosures open instantly; the sidebar block flips them locally and the window saves the state.
 
+- **High contrast (outdoor)** (Settings, off by default): the same dark design and theme colors, tuned for direct sunlight. The backdrop turns solid (glass lets a bright desktop wash text out), text and the running/needs-input/error colors get brighter, cards get real borders and stronger tints, and the selected workspace tab and agent card get a bold accent frame. Needs-input cards get an amber fill, running cards a green edge, closed cards a flatter fill instead of dimming.
+
 ## Remote hosts
 
 Commands, keys, layout and styling run on the machine showing the window, and they

@@ -977,3 +977,11 @@ local dup_tree=view.render(stub,dup_data,901,nil)
 eq(#class_nodes(dup_tree,"cp-closed"),1)
 print("duplicate closed sessions render once")
 return true
+-- High contrast is a root class (CSS-only); off by default, on only for an explicit true.
+local plain_root = view.render(stub, data, 101)
+eq(#class_nodes(plain_root, "cp-hc"), 0)
+local hc_data = table.clone(data)
+hc_data.sidebar_settings = {high_contrast=true}
+eq(#class_nodes(view.render(stub, hc_data, 101), "cp-hc"), 1)
+hc_data.sidebar_settings = {high_contrast="yes"}
+eq(#class_nodes(view.render(stub, hc_data, 101), "cp-hc"), 0)

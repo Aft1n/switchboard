@@ -2086,6 +2086,7 @@ end
 
 local function settings_menu(cx)
 	local items={
+		{label="High contrast (outdoor)", detail="Same dark design, tuned for direct sunlight: solid backdrop, brighter text and status colors, stronger selection and borders", toggle="high_contrast", default=false, current=sidebar_setting_on("high_contrast",false)},
 		{label="Place sidebar on the right", detail="Content and files stay on the left", toggle="right_side", default=false, current=sidebar_setting_on("right_side",false)},
 		{label="Show closed agents", detail="Remembered agents that closed, until the broom clears them", toggle="closed", default=true, current=sidebar_setting_on("closed",true)},
 		{label="Show current step", detail="The latest tool step on each agent card", toggle="steps", default=true, current=sidebar_setting_on("steps",true)},
