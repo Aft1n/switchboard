@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Fix (macOS, Linux): folder comparison follows the OS. Linux keeps case, so `/work/Repo` and `/work/repo` are two projects instead of one (adoption and tree restore no longer mix them up); macOS ignores case everywhere, including the project label and worktree badge checks that were case-sensitive. On macOS `/private/tmp`, `/private/var` and `/private/etc` read as `/tmp`, `/var` and `/etc`, so a workspace saved as `/tmp/x` matches a pane reporting `/private/tmp/x`.
+- Fix: a workspace named like its folder (`Structor`) owns that folder's subfolders again on Linux, where the check compared a lower-cased path with the name.
+
 ## 0.2.3
 
 - Fix: Windows folders read like POSIX ones. A workspace opened from `C:\Users\me\project` is named `project` instead of the whole path, "add project folder" accepts drive, UNC and backslash paths, and the workspace that owns a folder, tab titles, agent project labels and checkout/worktree badges no longer depend on `/` being the separator.
