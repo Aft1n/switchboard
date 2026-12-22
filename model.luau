@@ -1,3 +1,4 @@
+local paths=require("./paths")
 local M = {}
 
 function M.clean_layout(tree, owned)
@@ -55,9 +56,9 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 		end
 		if pane and not owned[pane.pane] and projects[t.session] then
 			local title = pane.title or t.title
-			local program = string.match(pane.program or "", "([^/]+)$")
+			local program = paths.filename(pane.program)
 			if pane.kind ~= "agent" and pane.at_prompt and (program == "zsh" or program == "bash" or program == "fish" or program == "sh") then
-				title = string.match(pane.cwd or "", "([^/]+)/*$") or title
+				title = paths.basename(pane.cwd) or title
 			end
 			local count, secondary, busy = #unowned, {}, t.busy == true or working_tab[t.id] == true
 			for _, p in unowned do
@@ -102,7 +103,7 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 				delivery_error=if type(a.delivery_error)=="string" then a.delivery_error else nil,
 				state=if a.state == "idle" and sample and sample.unseen then "done" else a.state,
 				name=a.title or (if pane then pane.title else "Agent"),
-				project=if project then project.name else (string.match(a.cwd or "", "([^/]+)/*$") or "Agent"),
+				project=if project then project.name else (paths.basename(a.cwd) or "Agent"),
 				project_id=project and project.id,
 				blocks=tab and M.clean_layout(layouts and layouts[tab.id] and layouts[tab.id].root,owned),
 				model=if type(a.model) == "string" then a.model else nil,

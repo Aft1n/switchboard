@@ -98,6 +98,10 @@ for _,placeholder in {{name="omp"},{name="/tmp/x"},{name="~/Code"},{name="cmd"},
 	eq(history.is_placeholder(placeholder.name,"/Users/x/repo","repo"),true)
 end
 eq(history.is_placeholder("Fix auth","/Users/x/repo","repo"),false)
+-- A title naming a Windows folder's basename is also just the folder.
+eq(history.is_placeholder("project",[[C:\Users\me\project]],"repo"),true)
+eq(history.is_placeholder([[C:\Users\me\project]],[[C:\Users\me\project]],"repo"),true)
+eq(history.is_placeholder("project","c:/users/me/other","repo"),false)
 
 -- Placeholder-only closed records are dropped.
 local drop={}

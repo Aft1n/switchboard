@@ -3,6 +3,7 @@
 -- first sight, `session` the durable omp session id and `host` the host display
 -- name. `live` is set by update and is not part of the identity: a reused pane
 -- must not revive the previous agent's record.
+local paths=require("./paths")
 local M = {}
 local CAP = 50
 local FIELDS = {"project","cwd","model"}
@@ -13,11 +14,12 @@ function M.is_placeholder(name, cwd, project)
 	if type(name) ~= "string" or name == "" then return true end
 	if string.find(name, "\n", 1, true) then return true end
 	local first = string.sub(name, 1, 1)
-	if first == "/" or first == "~" or first == "'" or first == '"' or first == "`" then return true end
+	if first == "~" or first == "'" or first == '"' or first == "`" then return true end
+	if paths.is_absolute(name) then return true end
 	if SHELLS[name] or name == "omp" or name == "agent" or name == "shell" then return true end
 	if project and name == project then return true end
 	if type(cwd) == "string" and cwd ~= "" then
-		if name == cwd or name == (string.match(cwd, "([^/]+)/*$") or "") then return true end
+		if name == cwd or name == (paths.basename(cwd) or "") then return true end
 	end
 	-- `user@host:~/dir` shell prompt
 	return string.match(name, "%w@%w[%w%-%.]*:") ~= nil
@@ -137,7 +139,7 @@ function M.update(list, agents, now, sessions)
 	-- same agent as the session record with that name in that folder: without this the session shows twice, live and closed.
 	local function twin_key(entry)
 		if not entry.name then return nil end
-		return entry.name .. "\0" .. string.lower((string.gsub(entry.cwd or "", "/+$", "")))
+		return entry.name .. "\0" .. paths.norm(entry.cwd)
 	end
 	local by_twin = {}
 	for _,entry in list do

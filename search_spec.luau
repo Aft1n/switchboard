@@ -132,6 +132,14 @@ local relative = search.parse_counts("./proj/f.jsonl:2\n./proj/g.jsonl:0\n", "."
 eq(relative["./proj/f.jsonl"], 2)
 local trailing = search.parse_counts(root .. "/--p--/x.jsonl:1", root .. "/")
 eq(trailing[root .. "/--p--/x.jsonl"], 1, "trailing slash in root")
+-- Windows result paths: backslashes split like slashes under a Windows root, and counts are keyed
+-- by the "/" spelling the session index uses.
+local win_root = [[C:\Users\x\.omp\agent\sessions]]
+local win_file = [[C:\Users\x\.omp\agent\sessions\--proj--\2026-11-06T16-16-58-115Z_w1.jsonl]]
+local win_deep = [[C:\Users\x\.omp\agent\sessions\--proj--\sub\deep\g.jsonl]]
+local win_counts = search.parse_counts(win_file .. ":2\n" .. win_deep .. ":9\n", win_root)
+eq(win_counts["C:/Users/x/.omp/agent/sessions/--proj--/2026-11-06T16-16-58-115Z_w1.jsonl"], 2, "a backslash path under a Windows root counts as inside")
+eq(win_counts["C:/Users/x/.omp/agent/sessions/--proj--/sub/deep/g.jsonl"], nil, "Windows segments split like POSIX ones")
 
 -- path_info
 local id = "01a1b1a6-2503-77d2-a8f9-8984a6635e4d"

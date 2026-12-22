@@ -29,6 +29,16 @@ eq(#edge.agents, 1)
 eq(edge.waiting, 1)
 eq(edge.agents[1].project, "project")
 eq(edge.agents[1].model, nil)
+-- A Windows folder titles its shell-prompt tab and its agents like a POSIX one.
+local win = model.build(
+	{{id=3,name="win",current=true,tabs={30}}},
+	{{id=30,session=3,pane=301,title="shell"}},
+	{{pane=301,tab=30,title="zsh",cwd="C:\\Users\\me\\project",program="zsh",at_prompt=true}},
+	{{pane=302,state="idle",cwd="C:\\Users\\me\\project"}},
+	{}
+)
+eq(win.projects[1].tabs[1].name, "project")
+eq(win.agents[1].project, "project")
 local view = require("./view")
 local stub = {el=function(tag, props, children)
 	assert(type(tag)=="string" and type(props)=="table")
@@ -976,7 +986,6 @@ dup_data.closed={{session="s9",name="Old",project="api"},{session="s9",name="Old
 local dup_tree=view.render(stub,dup_data,901,nil)
 eq(#class_nodes(dup_tree,"cp-closed"),1)
 print("duplicate closed sessions render once")
-return true
 -- High contrast is a root class (CSS-only); off by default, on only for an explicit true.
 local plain_root = view.render(stub, data, 101)
 eq(#class_nodes(plain_root, "cp-hc"), 0)
@@ -985,3 +994,4 @@ hc_data.sidebar_settings = {high_contrast=true}
 eq(#class_nodes(view.render(stub, hc_data, 101), "cp-hc"), 1)
 hc_data.sidebar_settings = {high_contrast="yes"}
 eq(#class_nodes(view.render(stub, hc_data, 101), "cp-hc"), 0)
+return true

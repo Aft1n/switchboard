@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Fix: Windows folders read like POSIX ones. A workspace opened from `C:\Users\me\project` is named `project` instead of the whole path, "add project folder" accepts drive, UNC and backslash paths, and the workspace that owns a folder, tab titles, agent project labels and checkout/worktree badges no longer depend on `/` being the separator.
+- Fix (Windows): the home folder falls back to `USERPROFILE` when `HOME` is unset, so new tabs start in your home, the sessions-root fallback and the home guard in tab adoption work, and `omp`/`rg` are found under it. Containment checks on Windows folders ignore case, and extended-length (`\\?\C:\...`, `\\?\UNC\...`) paths read like plain ones.
+
 ## 0.2.2
 
 - New: Settings → High contrast (outdoor). Keeps the dark design and theme hues, tuned for direct sunlight: solid backdrop instead of glass, brighter text and status colors, stronger tints with real borders, a bold accent frame on the selected tab and agent card, no opacity dimming, bolder provider rings. Off by default.

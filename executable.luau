@@ -1,4 +1,5 @@
 --!strict
+local paths = require("./paths")
 local cache: { [string]: string } = {}
 
 -- The env override wins; else the first existing install path; else the bare name. Memoized per tool.
@@ -8,9 +9,9 @@ local function find(name: string, override: string, home_dirs: { string }, syste
 	local path = tern.getenv(override)
 	if not path or path == "" then
 		local candidates = {}
-		local home = tern.getenv("HOME")
-		if home and home ~= "" then
-			local root = string.gsub(home, "/+$", "")
+		local home = paths.home(tern.getenv)
+		if home ~= "" then
+			local root = paths.clean(home)
 			for _, dir in home_dirs do table.insert(candidates, root .. dir .. "/" .. name) end
 		end
 		for _, dir in system_dirs do table.insert(candidates, dir .. "/" .. name) end

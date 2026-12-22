@@ -13,6 +13,7 @@ h.suite("terminal agents", function(s)
 
 	s.test("a running command's basename identifies the harness", function()
 		s.eq(agents.classify_title("zsh", "/usr/local/bin/codex --resume"), "codex")
+		s.eq(agents.classify_title("zsh", [[C:\tools\codex\codex --resume]]), "codex")
 	end)
 
 	s.test("each remote title form identifies its harness", function()

@@ -18,6 +18,7 @@ local usage = require("./usage")
 local subagents = require("./subagents")
 local section_sizes = require("./section_sizes")
 local terminal_agents = require("./terminal_agents")
+local paths = require("./paths")
 local quotas = {}
 local quota_state = "Loading limits…"
 local quota_at = -math.huge
@@ -94,7 +95,7 @@ local tern_bin=executables.tern_bin()
 -- waiting for a restart (the native "Update ready" chip reads the same place).
 local update_ready, update_at = false, -math.huge
 local function update_cache_dir()
-	local home=tern.getenv("HOME") or ""
+	local home=paths.home(tern.getenv)
 	if tern.runtime.os=="macos" then return home .. "/Library/Caches/Tern/updates" end
 	if tern.runtime.os=="windows" then
 		local appdata=tern.getenv("LOCALAPPDATA")
@@ -524,14 +525,6 @@ local ISOLATION_TTL = 300000
 local isolation_scan = {at = -math.huge, checkouts = {}, worktrees = {}, busy = false}
 local isolation_git = {}
 
-local function path_under(path, root)
-	return path == root or string.sub(path, 1, #root + 1) == root .. "/"
-end
-
-local function path_name(path)
-	return string.match(path, "([^/]+)/*$") or path
-end
-
 local function decode_json(text)
 	local ok, value = pcall(tern.json.decode, text)
 	return if ok then value else nil
@@ -555,7 +548,7 @@ local function scan_isolation(cx)
 			for _, co in data.checkouts do
 				if type(co) == "table" and type(co.path) == "string" then
 					isolation_scan.checkouts[#isolation_scan.checkouts + 1] = {
-						path = co.path, name = co.name or path_name(co.path),
+						path = co.path, name = co.name or paths.basename(co.path) or co.path,
 						source = tostring(co.source or ""), dirty = co.dirty == true,
 					}
 				end
@@ -572,7 +565,7 @@ local function scan_isolation(cx)
 			for _, wt in list do
 				if type(wt) == "table" and type(wt.path) == "string" then
 					isolation_scan.worktrees[#isolation_scan.worktrees + 1] = {
-						path = wt.path, name = wt.label or path_name(wt.path),
+						path = wt.path, name = wt.label or paths.basename(wt.path) or wt.path,
 						detail = wt.branch or wt.state or "worktree",
 					}
 				end
@@ -611,7 +604,7 @@ isolation_from_path = function(path)
 	if type(path) ~= "string" or path == "" then return nil end
 	local best_checkout = nil
 	for _, item in isolation_scan.checkouts do
-		if path_under(path, item.path) and (not best_checkout or #item.path > #best_checkout.path) then best_checkout = item end
+		if paths.under(item.path, path) and (not best_checkout or #item.path > #best_checkout.path) then best_checkout = item end
 	end
 	if best_checkout then
 		return {
@@ -622,7 +615,7 @@ isolation_from_path = function(path)
 	end
 	local best_tree = nil
 	for _, item in isolation_scan.worktrees do
-		if path_under(path, item.path) and (not best_tree or #item.path > #best_tree.path) then best_tree = item end
+		if paths.under(item.path, path) and (not best_tree or #item.path > #best_tree.path) then best_tree = item end
 	end
 	if best_tree then return {kind = "wt", name = best_tree.name, detail = best_tree.detail} end
 	return nil
@@ -635,7 +628,7 @@ local function isolation_for(cx, cwd)
 	if known then return known end
 	local git = git_isolation(cx, cwd)
 	if git and git.worktree then
-		return {kind = "wt", name = path_name(cwd), detail = git.branch or "worktree"}
+		return {kind = "wt", name = paths.basename(cwd) or cwd, detail = git.branch or "worktree"}
 	end
 	return nil
 end
@@ -677,8 +670,8 @@ local function isolation_from_session(cx, file)
 					-- A command that starts with `cd <absolute dir>` moves the working dir;
 					-- shortcut: only the leading cd is read, later `cd`s in one command are not.
 					if not candidate and type(args) == "table" and type(args.command) == "string" then
-						local target = string.match(args.command, "^%s*cd%s+['\"]?(/[^%s;&|'\"]*)")
-						if target then candidate = target end
+						local target = string.match(args.command, "^%s*cd%s+['\"]?([^%s;&|'\"]*)")
+						if target and paths.is_absolute(target) then candidate = target end
 					end
 					if not candidate and type(data) == "table" and type(data.cwd) == "string" and data.cwd ~= "" then candidate = data.cwd end
 					if candidate then
@@ -1073,38 +1066,14 @@ local last_infos
 
 -- A card's project is the folder its agent actually runs in, not the workspace's name: one
 -- Tern session can hold tabs from several folders (a hub3-nx tab inside a remintor session
--- used to be labelled "remintor").
-local function path_segments(path)
-	local out = {}
-	for segment in string.gmatch(path or "", "[^/]+") do out[#out+1] = segment end
-	return out
-end
-local function common_root(paths)
-	local base = path_segments(paths[1])
-	local keep = #base
-	for i = 2, #paths do
-		local other = path_segments(paths[i])
-		local n = 0
-		while n < keep and n < #other and base[n+1] == other[n+1] do n += 1 end
-		keep = n
-	end
-	return "/" .. table.concat(base, "/", 1, keep)
-end
-local function under(parent, path)
-	return path == parent or string.sub(path, 1, #parent + 1) == parent .. "/"
-end
--- The folder a pane belongs to: the workspace name while the pane sits in the workspace's own
--- folder, else the first path segment below the deepest folder the session's panes share.
+-- used to be labelled "remintor"). The label is the workspace name while the pane sits in the
+-- workspace's own folder, else the first folder below the deepest one the session's panes share.
 local function project_name(path, root, workspace)
 	if type(path) ~= "string" or path == "" then return workspace end
 	if not root or root == "" then return workspace end
-	local base = string.match(root, "[^/]+$")
-	if under(root, path) then
-		if base and string.lower(base) == string.lower(workspace) then return workspace end
-		return (string.match(string.sub(path, #root + 2), "^[^/]+")) or workspace
-	end
-	local shared = common_root({root, path})
-	return (string.match(string.sub(path, #shared + 2), "^[^/]+")) or workspace
+	local base = paths.basename(root)
+	if paths.under(root, path) and base and string.lower(base) == string.lower(workspace) then return workspace end
+	return paths.child(paths.common_root({root, path}), path) or workspace
 end
 
 -- tern.ui.el/node copy their whole child subtree on every call (cost grows with the subtree, so a container over
@@ -1155,7 +1124,7 @@ local function render(cx, infos, reveal_target, visible_only)
 	for _,tab in tabs do tab_by_id[tab.id]=tab end
 	local session_roots, roots_by_session = {}, {}
 	for _,pane in panes do
-		if not owned[pane.pane] and type(pane.cwd)=="string" and string.sub(pane.cwd,1,1)=="/" then
+		if not owned[pane.pane] and type(pane.cwd)=="string" and paths.is_absolute(pane.cwd) then
 			local tab=tab_by_id[pane.tab]
 			local session=tab and tab.session
 			if session then
@@ -1164,7 +1133,7 @@ local function render(cx, infos, reveal_target, visible_only)
 			end
 		end
 	end
-	for session,paths in session_roots do roots_by_session[session]=common_root(paths) end
+	for session,list in session_roots do roots_by_session[session]=paths.common_root(list) end
 	for _,agent in data.agents do
 		agent.project=project_name(agent.cwd,roots_by_session[agent.project_id],agent.project)
 	end
@@ -1219,7 +1188,7 @@ local function render(cx, infos, reveal_target, visible_only)
 	local paths_changed=false
 	for _,pane in panes do
 		local project=session_by_tab[pane.tab]
-		if project and not owned[pane.pane] and type(pane.cwd)=="string" and string.sub(pane.cwd,1,1)=="/" then
+		if project and not owned[pane.pane] and type(pane.cwd)=="string" and paths.is_absolute(pane.cwd) then
 			local key=string.format("%.0f",project)
 			if not project_paths[key] then project_paths[key]=pane.cwd;paths_changed=true end
 		end
@@ -1308,14 +1277,13 @@ local function render(cx, infos, reveal_target, visible_only)
 			for _,tab in project.tabs do set[tab.id]=true end
 			tabs_by_project[project.id]=set
 		end
-		local function norm(path) return string.lower((string.gsub(path or "", "/+$", ""))) end
 		local function score(project, cwd)
 			local value = 0
 			local function consider(path)
 				if type(path) ~= "string" or path == "" then return end
-				local seen = norm(path)
+				local seen = paths.norm(path)
 				if seen == cwd then value = 2
-				elseif value < 1 and (under(seen, cwd) or under(cwd, seen)) then value = 1 end
+				elseif value < 1 and (paths.under(seen, cwd) or paths.under(cwd, seen)) then value = 1 end
 			end
 			consider(project_paths[string.format("%.0f", project.id)])
 			local project_tabs = tabs_by_project[project.id]
@@ -1326,7 +1294,7 @@ local function render(cx, infos, reveal_target, visible_only)
 		end
 		for _,pane in panes do
 			if not pane.parked or owned[pane.pane] then continue end
-			local cwd = norm(pane.cwd)
+			local cwd = paths.norm(pane.cwd or "")
 			if cwd == "" then continue end
 			local best_id, best_score
 			for _,project in data.projects do
@@ -2013,11 +1981,11 @@ jump_after_close=function(cx)
 	for _,session in cx.session:sessions() do
 		if string.lower(session.name)=="default" then
 			cx.sessions:switch(session.id)
-			cx.layout:new_tab({cwd=tern.getenv("HOME") or ""})
+			cx.layout:new_tab({cwd=paths.home(tern.getenv)})
 			enabled=true;refresh(cx);return
 		end
 	end
-	cx.sessions:create({name="Default",cwd=tern.getenv("HOME") or ""})
+	cx.sessions:create({name="Default",cwd=paths.home(tern.getenv)})
 	enabled=true;refresh(cx)
 end
 
@@ -2209,7 +2177,7 @@ tern.override("new_tab",function(cx)
 		end)
 	else
 		cx:prompt({placeholder="Project folder — absolute path"}):next(function(value,err,nextCx)
-			if not err and nextCx and type(value)=="string" and string.sub(value,1,1)=="/" and selected_workspace==project then new_project_tab(nextCx,project,value) end
+			if not err and nextCx and type(value)=="string" and paths.is_absolute(value) and selected_workspace==project then new_project_tab(nextCx,project,value) end
 		end)
 	end
 	return true
@@ -2405,11 +2373,11 @@ tern.command({id="new-chat-tab", title="Switchboard: new chat in a new tab", run
 	local host=host_of(cx,"panes",focused)
 	if not use_host(cx,host) then return end
 	-- A new chat belongs to the workspace that owns its folder; open it there, creating one if needed.
-	local path=path or tern.getenv("HOME") or ""
+	local path=path or paths.home(tern.getenv)
 	local owner=workspace_for_path(cx,path)
 	local created=false
 	if not owner and path~="" and tern.fs.exists(path) then
-		local name=string.match(path,"([^/]+)/*$")
+		local name=paths.basename(path)
 		local ok,session=pcall(function() return launchers.session_id(cx.sessions:create({name=name,cwd=path})) end)
 		if ok and session then owner=session;created=true end
 	end
@@ -2466,7 +2434,7 @@ function ext.resume_session(cx,entry)
 	local owner=workspace_for_path(cx,entry.cwd)
 	local created=false
 	if not owner and type(entry.cwd)=="string" and entry.cwd~="" and tern.fs.exists(entry.cwd) then
-		local name=string.match(entry.cwd,"([^/]+)/*$")
+		local name=paths.basename(entry.cwd)
 		local ok,session=pcall(function() return launchers.session_id(cx.sessions:create({name=name,cwd=entry.cwd})) end)
 		if ok and session then owner=session;created=true end
 	end
@@ -2489,10 +2457,12 @@ end
 -- OMP keeps one folder per project under its sessions root, which any pane's session file reveals.
 function ext.sessions_root()
 	for _,mapping in pane_sessions do
-		local root=type(mapping.file)=="string" and string.match(mapping.file,"^(.*)/[^/]+/[^/]+%.jsonl$")
-		if root and root~="" then return root end
+		local file=type(mapping.file)=="string" and string.match(mapping.file,"%.jsonl$") and mapping.file
+		local root=file and paths.parent(paths.parent(file))
+		-- A file directly inside a filesystem root reveals no project folder above it.
+		if root and paths.parent(root) then return root end
 	end
-	return (tern.getenv("HOME") or "") .. "/.omp/agent/sessions"
+	return paths.clean(paths.home(tern.getenv)) .. "/.omp/agent/sessions"
 end
 
 -- One entry per OMP session file ({dir,title,cwd,id,updated}), read from each file's first 2 KB: project folders,
@@ -2506,7 +2476,7 @@ function ext.build_browse()
 	for path in ext.meta do all[path]=1; count+=1 end
 	local items=ext.search.disk_items({all},ext.meta,{},200)
 	for _,item in items do
-		local folder=string.match(item.cwd or "","([^/]+)/*$")
+		local folder=paths.basename(item.cwd) or ""
 		if folder and not string.find(string.lower(item.label),string.lower(folder),1,true) then item.label=item.label .. "  ·  " .. folder end
 		item.labeled=true
 	end
@@ -2541,7 +2511,7 @@ function ext.index_tick(cx)
 				local info=ext.search.path_info(path)
 				header.id=header.id or info.id
 				header.updated=header.updated or info.started
-				header.dir=string.match(path,"([^/]+)/[^/]+$")
+				header.dir=paths.basename(paths.parent(path))
 				ext.meta[path]=header
 			elseif scan.next_dir<=#scan.dirs then
 				local dir=scan.dirs[scan.next_dir]
@@ -2549,7 +2519,8 @@ function ext.index_tick(cx)
 				if string.sub(dir,1,1)~="." then
 					local files_ok,files=pcall(tern.fs.list,scan.root .. "/" .. dir)
 					for _,file in (if files_ok then files else {}) do
-						local full=scan.root .. "/" .. dir .. "/" .. file
+						-- Same spelling as the paths ripgrep reports, so counts and headers share one key.
+						local full=paths.clean(scan.root) .. "/" .. dir .. "/" .. file
 						if string.sub(file,-6)==".jsonl" and string.sub(file,1,1)~="." and not ext.meta[full] then table.insert(scan.queue,full) end
 					end
 				end
@@ -2630,7 +2601,7 @@ function ext.show_search_results(cx,query,counts,mode)
 	local items=ext.search.pick_items(locals,disk)
 	-- The picker filters on labels only, so the project folder rides in the label.
 	for _,item in items do
-		local folder=string.match(item.cwd or "","([^/]+)/*$")
+		local folder=paths.basename(item.cwd) or ""
 		if item.kind~="workspace" and not item.labeled and folder and not string.find(string.lower(item.label),string.lower(folder),1,true) then
 			item.label=item.label .. "  ·  " .. folder
 		end
@@ -2752,8 +2723,7 @@ end
 -- child folder. Nil when nothing matches (the caller keeps the focused workspace).
 function workspace_for_path(cx, path)
 	if type(path) ~= "string" or path == "" then return nil end
-	local function norm(value) return string.lower((string.gsub(value, "/+$", ""))) end
-	local wanted = norm(path)
+	local wanted = paths.norm(path)
 	local tab_session = {}
 	for _, tab in cx.session:tabs() do tab_session[tab.id] = tab.session end
 	local name_by_session = {}
@@ -2761,16 +2731,16 @@ function workspace_for_path(cx, path)
 	local score = {}
 	local function consider(session, folder)
 		if not session or type(folder) ~= "string" or folder == "" then return end
-		local seen = norm(folder)
+		local seen = paths.norm(folder)
 		local value = 0
 		if seen == wanted then
 			value = 2
-		elseif under(seen, wanted) then
+		elseif paths.under(seen, wanted) then
 			-- The target folder is inside this workspace. A broad parent pane (a home or a Developer root
 			-- holding every project) must not claim every subfolder: only a workspace rooted at its own
 			-- name (Developer/Structor for "Structor") owns descendants.
-			if string.match(seen, "([^/]+)/*$") == (name_by_session[session] or "") then value = 1 end
-		elseif under(wanted, seen) then
+			if paths.basename(seen) == (name_by_session[session] or "") then value = 1 end
+		elseif paths.under(wanted, seen) then
 			-- The workspace is inside the target: a child project is a plausible owner of that folder.
 			value = 1
 		end
@@ -2797,8 +2767,7 @@ ext.adopt=function(cx)
 	local defaults={}
 	for _,session in cx.session:sessions() do if session.name=="Default" then defaults[session.id]=true end end
 	if next(defaults)==nil then return end
-	local function norm(value) return string.lower((string.gsub(value,"/+$",""))) end
-	local home=norm(tern.getenv("HOME") or "")
+	local home=paths.norm(paths.home(tern.getenv))
 	local tab_session,content,roots,agent_cwd={},{},{},{}
 	-- An agent pane may report no folder of its own; the agent list knows where it runs.
 	for _,agent in cx.agents:list() do if type(agent.cwd)=="string" and agent.cwd~="" then agent_cwd[agent.pane]=agent.cwd end end
@@ -2820,7 +2789,7 @@ ext.adopt=function(cx)
 		local saved=project_paths[string.format("%.0f",session.id)]
 		if not defaults[session.id] and saved then
 			roots[session.id]=roots[session.id] or {}
-			table.insert(roots[session.id],{folder=saved,exact=false,own=string.lower(string.match(saved,"([^/]+)/*$") or "")==string.lower(session.name or "")})
+			table.insert(roots[session.id],{folder=saved,exact=false,own=string.lower(paths.basename(saved) or "")==string.lower(session.name or "")})
 		end
 	end
 	local current=cx.hosts:current().id
@@ -2829,11 +2798,11 @@ ext.adopt=function(cx)
 		local host=#panes==1 and defaults[tab_session[tab]] and host_of(cx,"panes",pane.pane)
 		local cwd=cwd_of(pane)
 		if host and host.id==current and cwd then
-			local wanted,best,best_score=norm(cwd),nil,0
+			local wanted,best,best_score=paths.norm(cwd),nil,0
 			for session,list in roots do
 				for _,root in list do
-					local seen=norm(root.folder)
-					local value=if seen==wanted then 2 elseif root.own and seen~=home and seen~="" and under(seen,wanted) then 1 else 0
+					local seen=paths.norm(root.folder)
+					local value=if seen==wanted then 2 elseif root.own and seen~=home and seen~="" and paths.under(seen,wanted) then 1 else 0
 					if value>best_score then best,best_score=session,value end
 				end
 			end
@@ -3320,9 +3289,9 @@ local function sidebar_action(ev, cx)
 		local host = cx.hosts:current()
 		local function create(path,nextCx)
 			if type(path) ~= "string" or path == "" then return end
-			if string.sub(path,1,1) ~= "/" then nextCx:toast("error","Use an absolute folder path"); return end
+			if not paths.is_absolute(path) then nextCx:toast("error","Use an absolute folder path"); return end
 			if nextCx.hosts:current().id ~= host.id then nextCx:toast("info","Project not added","Switch back to " .. host.name .. " before choosing its folder."); return end
-			local created=launchers.session_id(nextCx.sessions:create({name=string.match(path,"([^/]+)/*$"),cwd=path}))
+			local created=launchers.session_id(nextCx.sessions:create({name=paths.basename(path),cwd=path}))
 			if created then project_paths[string.format("%.0f",created)]=path;tern.kv.set("project_paths",project_paths) end
 			refresh(nextCx)
 		end
