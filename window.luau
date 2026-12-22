@@ -19,6 +19,7 @@ local subagents = require("./subagents")
 local section_sizes = require("./section_sizes")
 local terminal_agents = require("./terminal_agents")
 local paths = require("./paths")
+paths.configure(tern.runtime.os)
 local quotas = {}
 local quota_state = "Loading limits…"
 local quota_at = -math.huge
@@ -2739,7 +2740,7 @@ function workspace_for_path(cx, path)
 			-- The target folder is inside this workspace. A broad parent pane (a home or a Developer root
 			-- holding every project) must not claim every subfolder: only a workspace rooted at its own
 			-- name (Developer/Structor for "Structor") owns descendants.
-			if paths.basename(seen) == (name_by_session[session] or "") then value = 1 end
+			if string.lower(paths.basename(seen) or "") == (name_by_session[session] or "") then value = 1 end
 		elseif paths.under(wanted, seen) then
 			-- The workspace is inside the target: a child project is a plausible owner of that folder.
 			value = 1

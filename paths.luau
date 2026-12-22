@@ -3,9 +3,18 @@
 -- absolute-path test. A POSIX path is read exactly as before: "\" is an ordinary character in it.
 local M = {}
 
+-- Per-OS path rules, set once at startup by configure(os). The default is the macOS/Windows reading:
+-- case-insensitive, no /private links. Windows-spelled paths always compare without regard to case.
+local case_insensitive, darwin = true, false
+function M.configure(os)
+	case_insensitive = os ~= "linux"
+	darwin = os == "macos"
+end
+
 -- A path spelled the Windows way: a drive ("C:\work", "C:/work", also behind a slash: "/C:\work")
 -- or a leading backslash (a rooted or UNC path).
 local function windows(path)
+	if type(path) ~= "string" then return false end
 	return string.match(path, "^%a:[\\/]") ~= nil or string.match(path, "^/%a:[\\/]") ~= nil
 		or string.sub(path, 1, 1) == "\\"
 end
@@ -23,7 +32,15 @@ function M.clean(path)
 		value = string.gsub(value, "^//[%?%.]/(%a:/)", "%1")
 		value = string.gsub(value, "^%a:", string.upper)
 	end
-	return (string.gsub(value, "/+$", ""))
+	value = string.gsub(value, "/+$", "")
+	if darwin then
+		-- /tmp, /var and /etc are links into /private; tools report either spelling.
+		for _, dir in { "var", "tmp", "etc" } do
+			local linked = "/private/" .. dir
+			if value == linked or string.sub(value, 1, #linked + 1) == linked .. "/" then value = string.sub(value, 9) break end
+		end
+	end
+	return value
 end
 local clean = M.clean
 
@@ -37,9 +54,12 @@ local function same(a, b, fold)
 	return a == b
 end
 
--- Case-folded spelling for comparing folders.
+-- Case-folded spelling for comparing folders. Windows spellings always fold; others fold only where
+-- the filesystem usually does (macOS, see configure), so two Linux folders that differ in case stay two.
 function M.norm(path)
-	return string.lower(clean(path))
+	local value = clean(path)
+	if case_insensitive or (type(path) == "string" and windows(path)) then return string.lower(value) end
+	return value
 end
 
 -- The last folder name ("project"); nil for a root or no path.
@@ -69,7 +89,7 @@ function M.under(parent, path)
 	if type(parent) ~= "string" or parent == "" then return value == "" or M.is_absolute(value) end
 	local base = clean(parent)
 	if base == "" then return path == parent or string.sub(path or "", 1, 2) == "//" end
-	if windows(path) or windows(parent) then value, base = string.lower(value), string.lower(base) end
+	if case_insensitive or windows(path) or windows(parent) then value, base = string.lower(value), string.lower(base) end
 	return value == base or string.sub(value, 1, #base + 1) == base .. "/"
 end
 
@@ -102,7 +122,7 @@ function M.common_root(paths)
 	local first = clean(paths[1])
 	local base = M.segments(first)
 	local keep = #base
-	local fold = false
+	local fold = case_insensitive
 	for _, path in paths do if type(path) == "string" and windows(path) then fold = true end end
 	for i = 2, #paths do
 		local other = M.segments(paths[i])
@@ -125,7 +145,7 @@ end
 function M.child(root, path)
 	local base, below = M.segments(root), M.segments(path)
 	local depth = #base
-	local fold = (type(root) == "string" and windows(root)) or (type(path) == "string" and windows(path))
+	local fold = case_insensitive or (type(root) == "string" and windows(root)) or (type(path) == "string" and windows(path))
 	if depth == 0 then
 		if string.match(below[1] or "", "^%a:$") then depth = 1 end
 	else
