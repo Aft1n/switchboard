@@ -5,6 +5,7 @@ local section_sizes = require("./section_sizes")
 local project_colors = require("./project_colors")
 local terminal_agents = require("./terminal_agents")
 local host_info = require("./hosts")
+local paths = require("./paths")
 local M = {}
 -- Tern icons standing in for omp's per-tool glyphs; unknown tools keep the status mark.
 local TOOL_ICONS = {
@@ -302,7 +303,7 @@ function M.render(ui, data, focused, cache)
 			local card_rows = {el("div","cp-park-title",{text("cp-park-title-label","Parked panes"),text("cp-park-title-count",tostring(#park))})}
 			for _, entry in park do
 				-- Rich row like an agent card: kind icon, title, then the kind and folder Tern shows for the block.
-				local folder = string.match(entry.cwd or "", "([^/]+)/*$")
+				local folder = paths.basename(entry.cwd)
 				local meta = PARK_KIND_LABELS[entry.kind] or (entry.kind or "Block")
 				if folder then meta = meta .. " · " .. folder end
 				local row = el("button", "cp-park-row", {

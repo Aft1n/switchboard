@@ -54,6 +54,14 @@ eq(history.forget(nil, {{name="web"}}),nil)
 eq(#history.forget({at=3,projects={{name="Web",tabs={}}}}, {{name="web",path="/w/web"}}).projects,0)
 eq(#history.forget(saved, {{name="nope"}}).projects,2)
 
+-- A Windows folder and its slash-separated spelling with a trailing separator are one project.
+local win=history.merge({at=1,projects={{name="LF_PRD",path=[[C:\Users\me\project]],tabs={{title="Fix",session="s1"}}}}},
+	{{name="LF_PRD",path="c:/users/me/project/",tabs={}}},2)
+eq(#win.projects,1)
+eq(win.projects[1].tabs[1].session,"s1")
+eq(#history.forget({at=1,projects={{name="LF_PRD",path=[[C:\Users\me\project]],tabs={}}}},
+	{{name="LF_PRD",path="c:/users/me/project/"}}).projects,0)
+
 -- A discard sequence: the plan lists both missing projects, forgetting both empties it.
 local exists_all=function() return true end
 local seq={at=7,projects={

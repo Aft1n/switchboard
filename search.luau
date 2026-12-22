@@ -6,12 +6,7 @@ local TIER_ORDER = { open = 1, idle = 2, workspace = 3 }
 local GROUPS = { open = "Open sessions", idle = "Idle sessions", workspace = "Workspaces", disk = "All sessions" }
 local ICONS = { open = "loader", idle = "clock", workspace = "folder", disk = "search" }
 
-local function basename(path)
-	if type(path) ~= "string" or path == "" then return nil end
-	path = string.gsub(path, "/+$", "")
-	if path == "" then return nil end
-	return string.match(path, "([^/]+)$")
-end
+local paths=require("./paths")
 
 local function nonempty(text)
 	if type(text) == "string" and text ~= "" then return text end
@@ -140,14 +135,14 @@ function M.local_items(query, input)
 		if type(agent) == "table" then
 			local state = agent.state
 			local tier = if state == "working" or state == "waiting_input" then "open" else "idle"
-			local name = nonempty(agent.name) or basename(agent.cwd) or "agent"
+			local name = nonempty(agent.name) or paths.basename(agent.cwd) or "agent"
 			local project = nonempty(agent.project)
 			local host = type(agent.host) == "table" and nonempty(agent.host.name) or nil
 			local session = nonempty(agent.session)
 			local score = keep(fields_of(name, project, agent.cwd, host), session)
 			if score then
 				table.insert(out, {
-					tier = tier, kind = "agent", label = name, detail = project or basename(agent.cwd) or "",
+					tier = tier, kind = "agent", label = name, detail = project or paths.basename(agent.cwd) or "",
 					score = score, pane = agent.pane, session = session, cwd = agent.cwd, host = host,
 					state = state, name = name,
 				})
@@ -161,13 +156,13 @@ function M.local_items(query, input)
 				local session = nonempty(entry.session)
 				if not (session and (live_sessions[session] or history_sessions[session])) then
 					if session then history_sessions[session] = true end
-					local name = nonempty(entry.name) or basename(entry.cwd) or "agent"
+					local name = nonempty(entry.name) or paths.basename(entry.cwd) or "agent"
 					local host = nonempty(entry.host)
 					local score = keep(fields_of(name, entry.project, entry.cwd, host), session)
 					if score then
 						table.insert(out, {
 							tier = "idle", kind = "history", label = name,
-							detail = nonempty(entry.project) or basename(entry.cwd) or "", score = score,
+							detail = nonempty(entry.project) or paths.basename(entry.cwd) or "", score = score,
 							pane = entry.pane, session = session, cwd = entry.cwd, host = host, name = name,
 						})
 					end
@@ -205,7 +200,7 @@ function M.local_items(query, input)
 end
 
 function M.count_argv(bin, term, root)
-	local name = basename(string.gsub(tostring(bin), "\\", "/")) or tostring(bin)
+	local name = paths.basename(tostring(bin)) or tostring(bin)
 	if name == "rg" then
 		return { bin, "-c", "-i", "-F", "--no-messages", "--max-depth", "2", "-g", "*.jsonl", "-e", term, "--", root }
 	end
@@ -215,15 +210,16 @@ end
 function M.parse_counts(stdout, root)
 	local out = {}
 	if type(stdout) ~= "string" then return out end
-	local prefix = type(root) == "string" and string.gsub(root, "/+$", "") or ""
+	local prefix = paths.clean(root)
 	for line in string.gmatch(stdout .. "\n", "([^\n]*)\n") do
 		local path, count = string.match(line, "^(.+):(%d+)$")
 		if path and count and string.match(path, "%.jsonl$") then
 			local total = tonumber(count)
 			if total and total > 0 then
-				local rel = path
-				if prefix ~= "" and string.sub(path, 1, #prefix + 1) == prefix .. "/" then
-					rel = string.sub(path, #prefix + 2)
+				local full = paths.clean(path)
+				local rel = full
+				if prefix ~= "" and string.sub(full, 1, #prefix + 1) == prefix .. "/" then
+					rel = string.sub(full, #prefix + 2)
 				end
 				rel = (string.gsub(rel, "^%./", ""))
 				local parts, hidden = {}, false
@@ -231,7 +227,7 @@ function M.parse_counts(stdout, root)
 					if string.sub(part, 1, 1) == "." then hidden = true end
 					table.insert(parts, part)
 				end
-				if not hidden and #parts <= 2 and #parts >= 1 then out[path] = total end
+				if not hidden and #parts <= 2 and #parts >= 1 then out[full] = total end
 			end
 		end
 	end
@@ -239,7 +235,7 @@ function M.parse_counts(stdout, root)
 end
 
 function M.path_info(path)
-	local name = basename(path)
+	local name = paths.basename(path)
 	if not name then return {} end
 	local year, month, day, hour, minute, second, millis, id =
 		string.match(name, "(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d)%-(%d%d)%-(%d%d)%-(%d%d%d)Z_([%w%-]+)%.jsonl$")
@@ -349,7 +345,7 @@ function M.disk_items(counts, headers, exclude, limit)
 	local out = {}
 	for _, entry in entries do
 		local header, info = entry.header, entry.info
-		local folder = nonempty(basename(header.cwd)) or basename(string.match(entry.path, "(.+)/[^/]+$") or "") or ""
+		local folder = nonempty(paths.basename(header.cwd)) or paths.basename(paths.parent(entry.path)) or ""
 		local label = nonempty(header.title) or folder or entry.id or entry.path
 		local date = ago(header.updated or info.started, now)
 		local detail = folder

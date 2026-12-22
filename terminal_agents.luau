@@ -1,5 +1,6 @@
 -- Best-effort detection of coding harnesses (Claude Code, Codex, pi, ...) that run as
 -- plain terminal panes. Local panes are found by a process scan; remote panes by title.
+local paths=require("./paths")
 local M = {}
 
 local NAMES = {
@@ -69,7 +70,7 @@ end
 
 local function command_name(line)
 	local word = string.match(line or "", "^%s*(%S+)")
-	return if word then string.match(word, "([^/]+)$") else nil
+	return if word then paths.filename(word) else nil
 end
 
 -- Remote panes have no process scan: the running command or a harness-specific title marks them.
@@ -115,7 +116,7 @@ function M.clean_title(title, key, cwd)
 	name = string.gsub(name, "^π %- ", "")
 	name = string.gsub(name, "^OC | ", "")
 	name = string.match(name, "^%s*(.-)%s*$")
-	local base = if cwd then string.match(cwd, "([^/]+)/*$") else nil
+	local base = if cwd then paths.basename(cwd) else nil
 	if name == "" or SHELLS[name] or name == key or name == NAMES[key] or name == base
 		or string.find(name, "@", 1, true) then
 		return M.label(key)

@@ -1,15 +1,12 @@
 -- A durable record of the workspaces and agent tabs Switchboard has seen, so a Tern daemon reset
 -- (or a wiped session list) can be inspected and rebuilt after relaunch. Identity is the folder for
 -- a project and the omp session id for an agent tab; titles are only labels.
+local paths=require("./paths")
 local M = {}
 
 local MAX_PROJECTS = 50
 local MAX_TABS = 50
 local MAX_RESTORE_TABS = 12
-
-local function norm(path)
-	return string.lower((string.gsub(path or "", "/+$", "")))
-end
 
 local function tabs_of(tabs)
 	local out = {}
@@ -27,7 +24,7 @@ local function tabs_of(tabs)
 end
 
 local function project_key(project)
-	if type(project.path) == "string" and project.path ~= "" then return "p:" .. norm(project.path) end
+	if type(project.path) == "string" and project.path ~= "" then return "p:" .. paths.norm(project.path) end
 	return "n:" .. tostring(project.name)
 end
 
@@ -36,14 +33,14 @@ end
 local function keep_sessions(live_tabs, prior_tabs)
  local by_key = {}
  for _, tab in prior_tabs or {} do
-  if type(tab.session) == "string" then by_key[norm(tab.cwd) .. "\0" .. tostring(tab.title)] = tab.session end
+  if type(tab.session) == "string" then by_key[paths.norm(tab.cwd) .. "\0" .. tostring(tab.title)] = tab.session end
  end
  local prior_by_key = {}
  for _, tab in prior_tabs or {} do
-  prior_by_key[norm(tab.cwd) .. "\0" .. tostring(tab.title)] = tab
+  prior_by_key[paths.norm(tab.cwd) .. "\0" .. tostring(tab.title)] = tab
  end
  for _, tab in live_tabs do
-  local prior = prior_by_key[norm(tab.cwd) .. "\0" .. tostring(tab.title)]
+  local prior = prior_by_key[paths.norm(tab.cwd) .. "\0" .. tostring(tab.title)]
   if prior then
    if not tab.session and type(prior.session) == "string" then tab.session = prior.session end
    if not tab.layout and prior.layout then tab.layout, tab.panes, tab.pane = prior.layout, prior.panes, prior.pane end
@@ -100,7 +97,7 @@ function M.plan(saved, live, exists)
 	local live_paths, live_names = {}, {}
 	for _, project in live_projects do
 		if type(project) ~= "table" then continue end
-		local path = norm(project.path)
+		local path = paths.norm(project.path)
 		if path ~= "" then live_paths[path] = true end
 		if type(project.name) == "string" then live_names[string.lower(project.name)] = true end
 	end
@@ -110,7 +107,7 @@ function M.plan(saved, live, exists)
 		local path = project.path
 		if type(path) ~= "string" or path == "" or not exists(path) then continue end
 		if string.lower(project.name) == "default" then continue end
-		if live_paths[norm(path)] or live_names[string.lower(project.name)] then continue end
+		if live_paths[paths.norm(path)] or live_names[string.lower(project.name)] then continue end
 		local tabs = {}
 		for _, tab in tabs_of(project.tabs) do
 			-- A restorable tab carries a layout whose leaves include agent sessions; a plain top-level
@@ -133,7 +130,7 @@ end
 function M.forget(saved, targets)
 	if type(saved) ~= "table" then return saved end
 	local function matches(project, target)
-		local path, other = norm(project.path), norm(target.path)
+		local path, other = paths.norm(project.path), paths.norm(target.path)
 		if path ~= "" and other ~= "" then return path == other end
 		return type(target.name) == "string" and type(project.name) == "string"
 			and string.lower(project.name) == string.lower(target.name)
