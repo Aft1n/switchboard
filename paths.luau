@@ -18,6 +18,9 @@ function M.clean(path)
 	if windows(value) then
 		value = string.gsub(value, "\\", "/")
 		value = string.gsub(value, "^/(%a:/)", "%1")
+		-- Extended-length and device prefixes: \\?\C:\x is C:\x, \\?\UNC\srv\share is \\srv\share.
+		value = string.gsub(value, "^//[%?%.]/UNC/", "//")
+		value = string.gsub(value, "^//[%?%.]/(%a:/)", "%1")
 		value = string.gsub(value, "^%a:", string.upper)
 	end
 	return (string.gsub(value, "/+$", ""))
@@ -27,6 +30,11 @@ local clean = M.clean
 -- What a drive or share root leaves after cleaning.
 local function is_root(value)
 	return string.match(value, "^%a:$") ~= nil or string.match(value, "^//[^/]+/[^/]+$") ~= nil
+end
+
+local function same(a, b, fold)
+	if fold then return string.lower(a) == string.lower(b) end
+	return a == b
 end
 
 -- Case-folded spelling for comparing folders.
@@ -53,13 +61,15 @@ function M.parent(path)
 end
 
 -- True when `path` is `parent` itself or a folder below it, whichever separator either uses.
--- Case matters: pass norm() values to ignore it. A parent that is "" (the normalized spelling of
--- "/") contains every absolute path, as before; a bare "/" matches only itself.
+-- Windows folders (a drive or UNC on either side) compare without regard to case, as the filesystem
+-- does; POSIX ones keep their case, so pass norm() values to ignore it there. A parent that is ""
+-- (the normalized spelling of "/") contains every absolute path, as before; a bare "/" matches only itself.
 function M.under(parent, path)
 	local value = clean(path)
 	if type(parent) ~= "string" or parent == "" then return value == "" or M.is_absolute(value) end
 	local base = clean(parent)
 	if base == "" then return path == parent or string.sub(path or "", 1, 2) == "//" end
+	if windows(path) or windows(parent) then value, base = string.lower(value), string.lower(base) end
 	return value == base or string.sub(value, 1, #base + 1) == base .. "/"
 end
 
@@ -92,10 +102,12 @@ function M.common_root(paths)
 	local first = clean(paths[1])
 	local base = M.segments(first)
 	local keep = #base
+	local fold = false
+	for _, path in paths do if type(path) == "string" and windows(path) then fold = true end end
 	for i = 2, #paths do
 		local other = M.segments(paths[i])
 		local n = 0
-		while n < keep and n < #other and base[n + 1] == other[n + 1] do n += 1 end
+		while n < keep and n < #other and same(base[n + 1], other[n + 1], fold) do n += 1 end
 		keep = n
 	end
 	local unc = string.sub(first, 1, 2) == "//"
@@ -113,14 +125,27 @@ end
 function M.child(root, path)
 	local base, below = M.segments(root), M.segments(path)
 	local depth = #base
+	local fold = (type(root) == "string" and windows(root)) or (type(path) == "string" and windows(path))
 	if depth == 0 then
 		if string.match(below[1] or "", "^%a:$") then depth = 1 end
 	else
 		for i = 1, depth do
-			if below[i] ~= base[i] then return nil end
+			if not below[i] or not same(below[i], base[i], fold) then return nil end
 		end
 	end
 	return below[depth + 1]
+end
+
+-- The user's home folder: HOME, else USERPROFILE or HOMEDRIVE+HOMEPATH (Windows sets those, not HOME).
+-- "" when none is set. `getenv` is passed in (tern.getenv) so this module stays pure.
+function M.home(getenv)
+	for _, key in { "HOME", "USERPROFILE" } do
+		local value = getenv(key)
+		if value and value ~= "" then return value end
+	end
+	local drive, rest = getenv("HOMEDRIVE"), getenv("HOMEPATH")
+	if drive and rest and drive ~= "" and rest ~= "" then return drive .. rest end
+	return ""
 end
 
 return M

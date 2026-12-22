@@ -95,7 +95,7 @@ local tern_bin=executables.tern_bin()
 -- waiting for a restart (the native "Update ready" chip reads the same place).
 local update_ready, update_at = false, -math.huge
 local function update_cache_dir()
-	local home=tern.getenv("HOME") or ""
+	local home=paths.home(tern.getenv)
 	if tern.runtime.os=="macos" then return home .. "/Library/Caches/Tern/updates" end
 	if tern.runtime.os=="windows" then
 		local appdata=tern.getenv("LOCALAPPDATA")
@@ -1981,11 +1981,11 @@ jump_after_close=function(cx)
 	for _,session in cx.session:sessions() do
 		if string.lower(session.name)=="default" then
 			cx.sessions:switch(session.id)
-			cx.layout:new_tab({cwd=tern.getenv("HOME") or ""})
+			cx.layout:new_tab({cwd=paths.home(tern.getenv)})
 			enabled=true;refresh(cx);return
 		end
 	end
-	cx.sessions:create({name="Default",cwd=tern.getenv("HOME") or ""})
+	cx.sessions:create({name="Default",cwd=paths.home(tern.getenv)})
 	enabled=true;refresh(cx)
 end
 
@@ -2373,7 +2373,7 @@ tern.command({id="new-chat-tab", title="Switchboard: new chat in a new tab", run
 	local host=host_of(cx,"panes",focused)
 	if not use_host(cx,host) then return end
 	-- A new chat belongs to the workspace that owns its folder; open it there, creating one if needed.
-	local path=path or tern.getenv("HOME") or ""
+	local path=path or paths.home(tern.getenv)
 	local owner=workspace_for_path(cx,path)
 	local created=false
 	if not owner and path~="" and tern.fs.exists(path) then
@@ -2462,7 +2462,7 @@ function ext.sessions_root()
 		-- A file directly inside a filesystem root reveals no project folder above it.
 		if root and paths.parent(root) then return root end
 	end
-	return (tern.getenv("HOME") or "") .. "/.omp/agent/sessions"
+	return paths.clean(paths.home(tern.getenv)) .. "/.omp/agent/sessions"
 end
 
 -- One entry per OMP session file ({dir,title,cwd,id,updated}), read from each file's first 2 KB: project folders,
@@ -2767,7 +2767,7 @@ ext.adopt=function(cx)
 	local defaults={}
 	for _,session in cx.session:sessions() do if session.name=="Default" then defaults[session.id]=true end end
 	if next(defaults)==nil then return end
-	local home=paths.norm(tern.getenv("HOME") or "")
+	local home=paths.norm(paths.home(tern.getenv))
 	local tab_session,content,roots,agent_cwd={},{},{},{}
 	-- An agent pane may report no folder of its own; the agent list knows where it runs.
 	for _,agent in cx.agents:list() do if type(agent.cwd)=="string" and agent.cwd~="" then agent_cwd[agent.pane]=agent.cwd end end
