@@ -89,9 +89,9 @@ eq(empty_project.props.actions.click,"select-workspace:42")
 eq(empty_project.props.title,"Select project · ⌘T to open a tab")
 eq(empty_project.props.attrs["aria-current"],"false")
 eq(empty_project.props.attrs["aria-expanded"],"false")
-local empty_row_add = nil
-collect(empty_project_tree,function(node) return node.props and node.props.role == "switchboard.workspace-add-tab" end,function(node) empty_row_add = node end)
-eq(empty_row_add.props.actions.click,"new-workspace-tab:42")
+local empty_add_rows = {}
+collect(empty_project_tree,function(node) return node.props and node.props.role == "switchboard.workspace-add-tab" end,empty_add_rows)
+eq(empty_add_rows[1].props.actions.click,"new-workspace-tab:42")
 
 data.agents[1].progress={steps={{label="First",status="done"},{label="Second",status="done"},{label="Current",status="running"}},todo={done=2,total=5}}
 data.agents[2].state="working"
