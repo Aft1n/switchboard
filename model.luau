@@ -98,7 +98,7 @@ function M.build(sessions, tabs, panes, agents, owned, activity, layouts, focuse
 			local project = tab and projects[tab.session]
 			local sample = activity and activity[a.pane]
 			table.insert(result.agents, {
-				synthetic=a.synthetic, harness=if a.synthetic then a.command else nil,
+				synthetic=a.synthetic, harness=if a.synthetic then a.command else a.harness_key,
 				pane=a.pane, host=hostByPane[a.pane] or (tab and hostBySession[tab.session]),cwd=a.cwd,
 				delivery_error=if type(a.delivery_error)=="string" then a.delivery_error else nil,
 				state=if a.state == "idle" and sample and sample.unseen then "done" else a.state,

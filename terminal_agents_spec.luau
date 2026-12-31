@@ -11,6 +11,59 @@ h.suite("terminal agents", function(s)
 		s.eq(agents.parse_scan(""), {})
 	end)
 
+	s.test("Antigravity agy and antigravity processes are detected with brand icon and label", function()
+		s.eq(agents.parse_scan("12345 agy\n23456 antigravity\n"), { [12345] = "agy", [23456] = "antigravity" })
+		s.eq(agents.label("agy"), "Antigravity")
+		s.eq(agents.label("antigravity"), "Antigravity")
+		s.eq(agents.ICONS.agy, "provider-google-antigravity")
+		s.eq(agents.clean_title("agy", "agy", "/tmp/proj"), "Antigravity")
+		s.eq(agents.classify_title("zsh", "agy --continue"), "agy")
+		s.eq(agents.classify_title("agy", nil), "agy")
+		s.eq(agents.classify_screen("Antigravity CLI 1.6.6\n> \n? for shortcuts"), "agy")
+		s.ok(agents.SCAN:find("agy", 1, true) ~= nil)
+	end)
+
+	s.test("ACP chat commands map to their harness key without touching OMP", function()
+		s.eq(agents.acp_key({command = "tern acp agy --resume abc"}, {program = "tern"}), "agy")
+		s.eq(agents.acp_key({command = "/Applications/Tern.app/Contents/MacOS/tern acp --typed=agy"}, {program = "zsh"}), "agy")
+		s.eq(agents.acp_key({command = "tern acp claude"}, {program = "zsh"}), "claude")
+		s.eq(agents.acp_key({command = "tern acp codex"}, {program = "zsh"}), "codex")
+		s.eq(agents.acp_key({command = "/Users/aftin/.local/bin/agy"}, {program = "agy"}), nil)
+		s.eq(agents.acp_key({command = nil}, {program = "omp"}), nil)
+	end)
+
+	s.test("surface_messages extracts ACP tool calls and skips nested tool output", function()
+		local tree = {main = {k = "col", c = {
+			{k = "card", p = {role = "omp.user"}, c = {
+				{k = "row", p = {role = "omp.user.tools"}},
+				{k = "md", p = {text = "Run ls please"}},
+			}},
+			{k = "card", p = {role = "omp.assistant"}, c = {
+				{k = "tool", p = {name = "bash", intent = "List files", command = "ls -la", status = "done"}, c = {
+					{k = "ansi", p = {role = "omp.tool.bash.output", text = "a.txt\nb.txt"}},
+				}},
+				{k = "tool", p = {name = "read_file", target = "/tmp/a.txt", title = "Read", status = "running"}},
+			}},
+			{k = "checklist", p = {phases = {{items = {
+				{id = "1", text = "one", status = "done"},
+				{id = "2", text = "two", status = "pending"},
+			}}}}},
+		}}}
+		local msgs, todo = agents.surface_messages(tree)
+		s.eq(todo, {done = 1, total = 2})
+		s.eq(#msgs, 2)
+		s.eq(msgs[1].role, "user")
+		s.eq(msgs[1].text, "Run ls please")
+		s.eq(msgs[2].role, "assistant")
+		s.eq(#msgs[2].tools, 2)
+		s.eq(msgs[2].tools[1].name, "bash")
+		s.eq(msgs[2].tools[1].target, "ls -la")
+		s.eq(msgs[2].tools[1].intent, "List files")
+		s.eq(msgs[2].tools[1].status, "done")
+		s.eq(msgs[2].tools[2].name, "read")
+		s.eq(msgs[2].tools[2].status, "running")
+	end)
+
 	s.test("a running command's basename identifies the harness", function()
 		s.eq(agents.classify_title("zsh", "/usr/local/bin/codex --resume"), "codex")
 		s.eq(agents.classify_title("zsh", [[C:\tools\codex\codex --resume]]), "codex")
@@ -91,6 +144,18 @@ h.suite("terminal agents", function(s)
 
 	s.test("a shell merely naming claude is not a harness screen", function()
 		s.eq(agents.classify_screen("$ which claude\n/opt/homebrew/bin/claude"), nil)
+	end)
+
+	s.test("model.build carries ACP harness_key onto non-synthetic agent cards", function()
+		local model = require("./model")
+		local build = model.build(
+			{{id=1, name="proj", current=true}},
+			{{id=10, session=1, pane=5}},
+			{{pane=5, tab=10, kind="agent", title="Fix bug", cwd="/p"}},
+			{{pane=5, state="idle", title="Fix bug", cwd="/p", model="Orchestrator (Neon)", harness_key="agy"}},
+			{}, {}, {}, {}, {}
+		)
+		s.eq(build.agents[1].harness, "agy")
 	end)
 end)
 

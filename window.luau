@@ -220,6 +220,7 @@ ext.remote_probes = {}
 ext.host_info = require("./hosts")
 local terminal_notices = {}
 
+local acp_detect_cache = {}
 -- `panes` is the caller's one `cx.session:panes()` result: a pane lookup per agent is a native call,
 -- and dozens of those in one timer callback stack into a budget pause.
 local function agent_infos(cx, panes)
@@ -229,6 +230,12 @@ local function agent_infos(cx, panes)
 	local pane_by_id={}
 	for _,pane in panes or {} do pane_by_id[pane.pane]=pane end
 	for _,info in infos do
+		local pane=pane_by_id[info.pane]
+		local acp=terminal_agents.acp_key(info, pane)
+		if acp then
+			info.harness_key=acp
+			if not info.model or info.model=="" then info.model=terminal_agents.label(acp) end
+		end
 		local raw=info.state
 		-- A moved or just-resumed agent pane can still carry the previous
 		-- session's "working" state. The pane's own busy flag is current.
@@ -247,6 +254,24 @@ local function agent_infos(cx, panes)
 			if cached.source=="view" and cached.state=="working" then completed_signals[info.pane]=nil end
 			info.state=cached.state
 		else info.state=reported end
+	end
+	-- ACP chats launched by typing `agy` inside a shell run `tern acp` inside zsh, so
+	-- cx.agents:list reports program="zsh", command=nil. Identify them by surface.id == "acp".
+	for _, info in infos do
+		if not info.synthetic and not info.harness_key and not info.omp_session_file then
+			local cached = acp_detect_cache[info.pane]
+			if cached and now - cached.at < 60000 then
+				info.harness_key = cached.key
+			else
+				local ok, root = pcall(function() return cx.session:surface(info.pane, {root="main", depth=4, nodes=400}) end)
+				local key = ok and terminal_agents.acp_surface_key(root, info) or nil
+				if key then info.harness_key = key end
+				acp_detect_cache[info.pane] = {at = now, key = key}
+			end
+			if info.harness_key and (not info.model or info.model == "") then
+				info.model = terminal_agents.label(info.harness_key)
+			end
+		end
 	end
 	return infos
 end
@@ -305,16 +330,68 @@ local function sample(cx, infos, read)
 		record.last_seen = now
 		record.state = info.state
 		record.was_focused = focused == info.pane
-	if info.synthetic then record.read_at, record.dirty, record.synthetic = now, false, true end
+		if info.harness_key ~= record.harness_key then record.harness_key = info.harness_key; record.dirty = true; content = true end
+		if info.synthetic then record.read_at, record.dirty, record.synthetic = now, false, true end
 	end
 	for pane in activity do
 		if not seen[pane] and now-(activity[pane].last_seen or now)>30000 then activity[pane]=nil; recency.panes[string.format("%.0f",pane)]=nil; changed=true end
 	end
+	for _, info in infos do if not info.harness_key and activity[info.pane] then activity[info.pane].harness_key = nil end end
 	for pane in vibe_state do if not activity[pane] then vibe_state[pane] = nil end end
 	if changed then tern.kv.set("agent_recency",recency) end
 	if content then refresh_due = true end
 	if not read then return fresh_count end
+	-- ACP chats (`tern acp <harness>`) draw TSP chat surfaces rather than an omp transcript.
+	-- Read one ACP surface per tick into progress.sample's message format; OMP's own path is unchanged.
+	local acp_pick, acp_due
+	for pane, record in activity do
+		if record.harness_key and (record.state ~= "exited" or record.read_at == -math.huge) then
+			local due = if record.read_at == -math.huge then -math.huge elseif record.dirty then record.read_at
+				else record.read_at + (if record.state == "working" or record.state == "waiting_input" then 3000 else 15000)
+			if due <= now and (not acp_due or due < acp_due) then acp_pick, acp_due = pane, due end
+		end
+	end
+	if acp_pick then
+		local record = activity[acp_pick]
+		local first_read = record.read_at == -math.huge
+		terminal_scan.step = "acp surface read"
+		local ok, root = pcall(function() return cx.session:surface(acp_pick, {root="main", depth=8, nodes=5000}) end)
+		if ok and (type(root) ~= "table" or not root.main) then
+			local rok, res = pcall(function() return cx.session:read(acp_pick, {as="table", lines=80, scrollback=true, max_chars=32000}) end)
+			if rok and type(res) == "table" and type(res.surface) == "table" then root = res.surface else root = nil end
+		end
+		local snapshot
+		if ok and type(root) == "table" then
+			local messages, todo_override = terminal_agents.surface_messages(root)
+			record.empty_transcript = false
+			snapshot = progress.sample(messages, record.snapshot, record.state, nil, todo_override)
+			record.unavailable = false
+		else
+			snapshot = record.snapshot or {steps = {}}
+			record.unavailable = true
+		end
+		local snapshot_changed = not first_read and tern.json.encode(snapshot) ~= tern.json.encode(record.snapshot)
+		record.snapshot = snapshot
+		local todo = snapshot.todo
+		if todo and todo.done == todo.total and record.state == "idle" then record.progress_completed_at = record.progress_completed_at or now
+		else record.progress_completed_at = nil end
+		if snapshot_changed then
+			record.updated_at = now
+			if record.state == "working" and acp_pick ~= focused and not record.was_focused
+				and now - (record.activity_bump_at or -math.huge) >= 60000 then
+				recency.next += 1
+				recency.panes[string.format("%.0f", acp_pick)] = recency.next
+				record.recent_order = recency.next
+				record.activity_bump_at = now
+				tern.kv.set("agent_recency", recency)
+			end
+		end
+		record.read_at, record.dirty = now, false
+		if first_read or snapshot_changed then content = true end
+	end
 	local pick=progress.next_read(activity,now,focused)
+	-- ACP records already read above must not also go down the OMP transcript reader.
+	if pick and activity[pick] and activity[pick].harness_key then pick = nil end
 	if pick then
 		local record = activity[pick]
 		-- The loading label disappears on the first read even when the snapshot stays empty.
@@ -1854,7 +1931,7 @@ local function read_native_subagents(cx)
  local pick,oldest
  for pane,record in activity do
   local due=(record.subagent_read_at or -math.huge)+(if record.state=="working" or #(record.subagents or {})>0 then 15000 else 60000)
- if not record.synthetic and due<=now and (not pick or due<oldest) then pick,oldest=pane,due end
+ if not record.synthetic and not record.harness_key and due<=now and (not pick or due<oldest) then pick,oldest=pane,due end
  end
  if not pick then return end
  local record=activity[pick]
@@ -2223,7 +2300,20 @@ local function close_last_pane(cx)
 end
 for _,id in {"close","close_pane"} do pcall(tern.override,id,close_last_pane) end
 
+-- Projects stay in Workspaces until manually closed from Switchboard. Tern otherwise
+-- auto-closes a session as soon as its last tab ends (close_empty_sessions defaults to on).
+local keep_projects_at = -math.huge
+local function keep_projects_in(cx)
+	pcall(function()
+		if cx.settings and cx.settings:get("close_empty_sessions") ~= false then
+			cx.settings:set("close_empty_sessions", false)
+		end
+	end)
+	keep_projects_at = tern.now()
+end
+
 local function show_sidebar(cx)
+	keep_projects_in(cx)
 	if close_check then close_check:cancel(); close_check=nil end
 	ready = true
 	force_until = tern.now() + 3000
@@ -3339,6 +3429,7 @@ sidebar_route=function(link,cx)
 end
 
 tern.on("window_start", function(cx)
+	keep_projects_in(cx)
 	force_until = tern.now() + 3000
 	probe_fullscreen(cx, true)
 	-- A registered hook keeps the timer handle reachable across Lua collection.
@@ -3546,6 +3637,7 @@ local function poll(cx)
 	if update_ready~=previous_update then refresh_due=true end
 	t = lap("poll prelude", t)
 	if cx and enabled then
+		if tern.now() - keep_projects_at >= 30000 then keep_projects_in(cx) end
 		pcall(ext.sample_width,cx)
 		local focus=cx.session:focused()
 		local tab=focus and cx.session:tab_of(focus)

@@ -166,8 +166,9 @@ function M.from_view(root)
  walk(root,0)
  return todo
 end
-function M.sample(messages,previous,state,native_view)
+function M.sample(messages,previous,state,native_view,todo_override)
  local result=M.scan(messages,previous,state)
+ if todo_override then result.todo=todo_override end
  if state=="idle" and #result.steps==0 and result.recent_steps and #result.recent_steps>0 then result.steps=result.recent_steps end
  result.recent_steps=nil
  local native=M.from_view(native_view)

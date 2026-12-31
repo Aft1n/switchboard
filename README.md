@@ -78,7 +78,7 @@ To remove it: `tern plugin remove switchboard`.
 
 - Every Tern session is a workspace. Workspaces touched in the last 24 hours sort first, newest first: switching into one, opening a tab in it, or an agent working there refreshes it.
 - Reorder by dragging: hover a workspace, click its grip (the folder icon), then click the row it should go above. Click the grip again to cancel. Your order wins for the workspaces it lists; new ones append.
-- Hover a workspace and click its x to close it. A workspace with open tabs asks first, because closing ends their programs.
+- Projects stay in the list (even with 0 tabs) until you hover a workspace and click its x to close it manually; Tern's automatic closing of empty sessions is turned off while Switchboard is active. Only idle agent tabs are auto-closed (see Auto-close). A workspace with open tabs asks first, because closing ends their programs.
 - Workspaces with parked panes show a count badge; hover it for a card of the parked blocks (Tern's kind names and folders), and click one to unpark it into that workspace.
 - Switchboard keeps a tree history for unexpected project loss: a Tern reset or crash offers "Restore saved tree" in Workspaces (or the palette command), recreating projects from the last known folders with agent tabs as resumable Closed cards. Closing a workspace from Switchboard is intentional, so that project is forgotten and is not offered back. Hover the banner for the project and tab preview; the trash button discards the saved projects.
 - Each project name gets one of 36 colors, shared by its workspace row and its agent cards. Red is never used, since it means urgent or needs input.
@@ -101,6 +101,7 @@ To remove it: `tern plugin remove switchboard`.
 | --- | --- | --- |
 | Claude Code, Codex, OpenCode, Grok Build, Gemini CLI, Cursor Agent, Kimi, Qwen Code | Tern's brand icon | local: process scan (`/bin/ps`, matched to the pane by `TERN_PANE`); remote: pane title |
 | pi | π | same |
+| Antigravity (`agy` or `antigravity`) | Tern's Antigravity brand icon | same |
 | Aider, Amp, Goose, Crush, Droid | generic sparkle | same |
 
 States are inferred from screen text: changing output is running, a trust or yes/no prompt is needs input, otherwise idle; running to idle becomes done. Treat them as approximate. Limits: remote Codex panes are not detected, and closed entries from these harnesses are listed but cannot be resumed. OMP rows keep their own title glyph.

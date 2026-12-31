@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Projects in Workspaces no longer disappear when their last tab closes: Switchboard disables Tern's `close_empty_sessions` preference while active, so workspaces stay (with 0 tabs) until closed manually from Switchboard. Auto-close still closes only idle agent tabs.
+- Antigravity (`agy` / `antigravity`) in terminal panes is now detected and listed in Agents with its brand icon, label, and screen-banner fallback for remote hosts.
+- Tern ACP chats (Antigravity, OpenCode, Claude Code, Codex, Copilot, Vibe) now show their harness brand icon and label in Agents and read tool steps and todo progress from the live ACP chat surface, including chats launched by typing `agy` inside a shell.
+
 ## 0.2.4
 
 - Fix (macOS, Linux): folder comparison follows the OS. Linux keeps case, so `/work/Repo` and `/work/repo` are two projects instead of one (adoption and tree restore no longer mix them up); macOS ignores case everywhere, including the project label and worktree badge checks that were case-sensitive. On macOS `/private/tmp`, `/private/var` and `/private/etc` read as `/tmp`, `/var` and `/etc`, so a workspace saved as `/tmp/x` matches a pane reporting `/private/tmp/x`.
