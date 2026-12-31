@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Added a `+` button on every Workspaces project row to open a new terminal tab directly inside that project (works for projects with 0 tabs and switches to a non-local project's host first, just like selecting a tab there).
+
 ## 0.2.5
 
 - Projects in Workspaces no longer disappear when their last tab closes: Switchboard disables Tern's `close_empty_sessions` preference while active, so workspaces stay (with 0 tabs) until closed manually from Switchboard. Auto-close still closes only idle agent tabs.

@@ -3184,6 +3184,29 @@ local function sidebar_action(ev, cx)
 		if workspace_lift then move_workspace(drop_target) else refresh(cx) end
 		return true
 	end
+	local add_project_tab=tonumber(string.match(ev.act,"^new%-workspace%-tab:(%d+)$"))
+	if add_project_tab then
+		local path=project_paths[string.format("%.0f",add_project_tab)]
+		local found=false
+		for _,session in cx.session:sessions() do if session.id==add_project_tab then found=true; break end end
+		if not found then return true end
+		if not path then
+			local tab_ids={}
+			for _,t in cx.session:tabs() do if t.session==add_project_tab then tab_ids[t.id]=true end end
+			for _,pane in cx.session:panes() do
+				if tab_ids[pane.tab] and pane.block~="switchboard.sidebar" and type(pane.cwd)=="string" and paths.is_absolute(pane.cwd) then path=pane.cwd; break end
+			end
+		end
+		if path and paths.is_absolute(path) then
+			new_project_tab(cx,add_project_tab,path)
+		else
+			-- No known folder yet (empty project): prompt once using the existing new_tab override flow.
+			selected_workspace=add_project_tab
+			cx:action("new_tab")
+		end
+		refresh(cx)
+		return true
+	end
 	local project=tonumber(string.match(ev.act,"^select%-workspace:(%d+)$"))
 	if project then
 		if workspace_lift then

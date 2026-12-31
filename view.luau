@@ -279,8 +279,13 @@ function M.render(ui, data, focused, cache)
 			local grip = el("button", "cp-workspace-grip", nil, "⠿", "lift-workspace:" .. workspace_key)
 			grip.p.title = if picked then "Cancel move" else "Pick up to move, then click where it goes"
 			grip.p.aria = if picked then "Cancel moving " .. p.name else "Move " .. p.name
+			local add_tab = ui.button("", {
+				icon="plus", title="New tab in " .. (p.name or "project"), aria="New tab in " .. (p.name or "project"),
+				role="switchboard.workspace-add-tab", variant="quiet", size="sm",
+				actions={click="new-workspace-tab:" .. workspace_key},
+			})
 			-- Classes, not attrs: Tern's view drops arbitrary attributes, so CSS never saw them.
-			local row_children = {project, grip}
+			local row_children = {project, grip, add_tab}
 			if #park > 0 then
 				-- Hover or click shows the workspace's parked panes; the card is outside the scroller.
 				local badge = el("button", "cp-workspace-park cp-park-" .. workspace_key, {
